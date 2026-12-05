@@ -282,7 +282,7 @@ object AndroidTvKey {
     const val HOME = 3; const val BACK = 4
     const val UP = 19; const val DOWN = 20; const val LEFT = 21; const val RIGHT = 22; const val OK = 23
     const val VOLUME_UP = 24; const val VOLUME_DOWN = 25; const val POWER = 26
-    const val MENU = 82; const val PLAY = 126; const val PAUSE = 127; const val MUTE = 164
+    const val MENU = 82; const val SETTINGS = 176; const val PLAY = 126; const val PAUSE = 127; const val MUTE = 164
 }
 
 class AndroidTvRemote(
