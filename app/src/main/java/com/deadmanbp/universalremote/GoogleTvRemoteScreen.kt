@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -109,41 +110,66 @@ fun GoogleTvRemoteScreen(context: Context, device: FoundDevice, onBack: () -> Un
                 ) { Text(if (busy) "STARTING PAIRING…" else "START PAIRING") }
             }
         } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("●", color = if (connected) Color(0xFF4CAF50) else Color(0xFFE04444), fontSize = 12.sp)
+                Spacer(Modifier.width(8.dp))
+                Text(if (connected) "CONNECTED" else status, color = Color(0xFF92959E), fontSize = 11.sp, modifier = Modifier.weight(1f), maxLines = 1)
+                Surface(
+                    onClick = { remote?.sendKey(AndroidTvKey.POWER) },
+                    shape = CircleShape,
+                    color = Color(0xFF1B1D22),
+                    modifier = Modifier.size(48.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("⏻", color = Color.White, fontSize = 25.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(
+                    Modifier.size(268.dp).background(Color(0xFF1B1D22), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        onClick = { remote?.sendKey(AndroidTvKey.OK) },
+                        shape = CircleShape,
+                        color = Color(0xFF303238),
+                        modifier = Modifier.size(104.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text("OK", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+                        }
+                    }
+                    TvButton("⌃", Modifier.align(Alignment.TopCenter).padding(top = 13.dp).size(58.dp), shape = CircleShape) { remote?.sendKey(AndroidTvKey.UP) }
+                    TvButton("‹", Modifier.align(Alignment.CenterStart).padding(start = 13.dp).size(58.dp), shape = CircleShape) { remote?.sendKey(AndroidTvKey.LEFT) }
+                    TvButton("›", Modifier.align(Alignment.CenterEnd).padding(end = 13.dp).size(58.dp), shape = CircleShape) { remote?.sendKey(AndroidTvKey.RIGHT) }
+                    TvButton("⌄", Modifier.align(Alignment.BottomCenter).padding(bottom = 13.dp).size(58.dp), shape = CircleShape) { remote?.sendKey(AndroidTvKey.DOWN) }
+                }
+            }
             Spacer(Modifier.height(18.dp))
-            Text("NAVIGATION", color = Color(0xFF92959E), fontSize = 10.sp)
-            Spacer(Modifier.height(12.dp))
-            TvButton("▲", Modifier.size(72.dp)) { remote?.sendKey(AndroidTvKey.UP) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TvButton("◀", Modifier.size(72.dp)) { remote?.sendKey(AndroidTvKey.LEFT) }
-                Spacer(Modifier.width(14.dp))
-                TvButton("OK", Modifier.size(82.dp), true) { remote?.sendKey(AndroidTvKey.OK) }
-                Spacer(Modifier.width(14.dp))
-                TvButton("▶", Modifier.size(72.dp)) { remote?.sendKey(AndroidTvKey.RIGHT) }
-            }
-            TvButton("▼", Modifier.size(72.dp)) { remote?.sendKey(AndroidTvKey.DOWN) }
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvButton("BACK", Modifier.weight(1f).height(52.dp)) { remote?.sendKey(AndroidTvKey.BACK) }
-                TvButton("HOME", Modifier.weight(1f).height(52.dp)) { remote?.sendKey(AndroidTvKey.HOME) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TvButton("←  BACK", Modifier.weight(1f).height(62.dp)) { remote?.sendKey(AndroidTvKey.BACK) }
+                TvButton("⌂  HOME", Modifier.weight(1f).height(62.dp)) { remote?.sendKey(AndroidTvKey.HOME) }
             }
             Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvButton("VOL −", Modifier.weight(1f).height(54.dp)) { remote?.sendKey(AndroidTvKey.VOLUME_DOWN) }
-                TvButton("MUTE", Modifier.weight(1f).height(54.dp)) { remote?.sendKey(AndroidTvKey.MUTE) }
-                TvButton("VOL +", Modifier.weight(1f).height(54.dp)) { remote?.sendKey(AndroidTvKey.VOLUME_UP) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TvButton("MUTE", Modifier.weight(1f).height(56.dp)) { remote?.sendKey(AndroidTvKey.MUTE) }
+                TvButton("VOL −", Modifier.weight(1f).height(56.dp)) { remote?.sendKey(AndroidTvKey.VOLUME_DOWN) }
+                TvButton("VOL +", Modifier.weight(1f).height(56.dp)) { remote?.sendKey(AndroidTvKey.VOLUME_UP) }
             }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvButton("PLAY", Modifier.weight(1f).height(50.dp)) { remote?.sendKey(AndroidTvKey.PLAY) }
-                TvButton("PAUSE", Modifier.weight(1f).height(50.dp)) { remote?.sendKey(AndroidTvKey.PAUSE) }
-                TvButton("SETTINGS", Modifier.weight(1f).height(50.dp)) { remote?.sendKey(AndroidTvKey.SETTINGS) }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TvButton("PLAY", Modifier.weight(1f).height(46.dp)) { remote?.sendKey(AndroidTvKey.PLAY) }
+                TvButton("PAUSE", Modifier.weight(1f).height(46.dp)) { remote?.sendKey(AndroidTvKey.PAUSE) }
+                TvButton("SETTINGS", Modifier.weight(1.2f).height(46.dp)) { remote?.sendKey(AndroidTvKey.SETTINGS) }
             }
             Spacer(Modifier.height(14.dp))
             AppShortcutsRow(isSamsung = false) { app ->
                 remote?.launchApp(app.googlePackage, app.googleAppLink)
                 status = "Sent " + app.name + " launch request"
             }
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.height(14.dp))
             Button(
                 onClick = {
                     busy = true
@@ -172,11 +198,11 @@ fun GoogleTvRemoteScreen(context: Context, device: FoundDevice, onBack: () -> Un
 }
 
 @Composable
-private fun TvButton(label: String, modifier: Modifier, accent: Boolean = false, onClick: () -> Unit) {
+private fun TvButton(label: String, modifier: Modifier, accent: Boolean = false, shape: Shape = RoundedCornerShape(16.dp), onClick: () -> Unit) {
     Surface(
         modifier = modifier,
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        shape = shape,
         color = if (accent) Color(0xFFE04444) else Color(0xFF1B1D22)
     ) {
         Box(contentAlignment = Alignment.Center) {
