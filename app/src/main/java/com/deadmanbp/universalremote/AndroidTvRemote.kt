@@ -336,7 +336,7 @@ class AndroidTvRemote(
             msg.has(2) -> {
                 // The TV's SetActive message means its negotiated features are ready.
                 ready = true
-                send(PbWriter().apply { message(2) { number(1, 1 or 2 or 32 or 64 or 512) } }.result())
+                send(PbWriter().apply { message(2) { number(1, 1 or 2 or 4 or 32 or 64 or 512) } }.result())
             }
             msg.has(8) -> {
                 val ping = msg.nested(8)?.num(1) ?: 0L
@@ -384,20 +384,26 @@ class AndroidTvRemote(
      */
     fun sendText(text: String): Boolean {
         if (!ready || !textInputReady || text.isEmpty()) return false
+        val fieldId = textFieldId
+        val counter = textCounter
+        val selectionStart = textSelectionStart
+        val selectionEnd = textSelectionEnd
         send(PbWriter().apply {
             message(21) {
-                number(1, textFieldId)
-                number(2, textCounter)
+                number(1, fieldId)
+                number(2, counter)
                 message(3) {
-                    number(1, 2)
                     message(2) {
-                        number(1, textSelectionStart)
-                        number(2, textSelectionEnd)
+                        number(1, selectionStart)
+                        number(2, selectionEnd)
                         string(3, text)
                     }
                 }
             }
         }.result())
+        textCounter = counter + 1
+        textSelectionStart = selectionStart + text.length
+        textSelectionEnd = textSelectionStart
         return true
     }
 
