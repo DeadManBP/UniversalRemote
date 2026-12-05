@@ -288,7 +288,8 @@ object AndroidTvKey {
 class AndroidTvRemote(
     private val host: String,
     private val identity: AndroidTvIdentity,
-    private val onDisconnected: (String) -> Unit
+    private val onDisconnected: (String) -> Unit,
+    private val onAudioDeviceChanged: (Long?) -> Unit = {}
 ) : Closeable {
     @Volatile private var ready = false
     @Volatile private var audioDeviceId: Long? = null
@@ -334,6 +335,7 @@ class AndroidTvRemote(
             msg.has(50) -> {
                 // Google TV supplies the active audio device ID in its volume status message.
                 audioDeviceId = msg.nested(50)?.num(1)
+                onAudioDeviceChanged(audioDeviceId)
             }
             msg.has(40) -> ready = true
         }
@@ -385,6 +387,7 @@ class AndroidTvRemote(
     private fun closeSocket() {
         ready = false
         audioDeviceId = null
+        onAudioDeviceChanged(null)
         runCatching { connection?.close() }
         connection = null
     }
