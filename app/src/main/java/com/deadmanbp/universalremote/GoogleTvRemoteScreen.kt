@@ -170,9 +170,9 @@ fun GoogleTvRemoteScreen(context: Context, device: FoundDevice, onBack: () -> Un
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TvButton("MUTE", Modifier.weight(1f).height(62.dp)) { if (remote?.adjustVolume(2) != true) status = "No TV audio route received yet" }
-                TvButton("VOL −", Modifier.weight(1f).height(62.dp)) { if (remote?.adjustVolume(1) != true) status = "No TV audio route received yet" }
-                TvButton("VOL +", Modifier.weight(1f).height(62.dp)) { if (remote?.adjustVolume(0) != true) status = "No TV audio route received yet" }
+                TvButton("MUTE", Modifier.weight(1f).height(62.dp)) { remote?.sendKey(AndroidTvKey.MUTE) }
+                TvButton("VOL −", Modifier.weight(1f).height(62.dp)) { remote?.sendKey(AndroidTvKey.VOLUME_DOWN) }
+                TvButton("VOL +", Modifier.weight(1f).height(62.dp)) { remote?.sendKey(AndroidTvKey.VOLUME_UP) }
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
