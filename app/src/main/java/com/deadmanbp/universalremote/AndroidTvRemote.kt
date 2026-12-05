@@ -327,7 +327,11 @@ class AndroidTvRemote(
                     message(2) { number(3, 1); string(4, "1"); string(5, "atvremote"); string(6, "1.0.0") }
                 }
             }.result())
-            msg.has(2) -> send(PbWriter().apply { message(2) { number(1, 1 or 2 or 32 or 64 or 512) } }.result())
+            msg.has(2) -> {
+                // The TV's SetActive message means its negotiated features are ready.
+                ready = true
+                send(PbWriter().apply { message(2) { number(1, 1 or 2 or 32 or 64 or 512) } }.result())
+            }
             msg.has(8) -> {
                 val ping = msg.nested(8)?.num(1) ?: 0L
                 send(PbWriter().apply { message(9) { number(1, ping) } }.result())
@@ -337,7 +341,6 @@ class AndroidTvRemote(
                 audioDeviceId = msg.nested(50)?.num(1)
                 onAudioDeviceChanged(audioDeviceId)
             }
-            msg.has(40) -> ready = true
         }
     }
 
