@@ -136,7 +136,7 @@ fun GoogleTvRemoteScreen(context: Context, device: FoundDevice, onBack: () -> Un
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 TvButton("PLAY", Modifier.weight(1f).height(50.dp)) { remote?.sendKey(AndroidTvKey.PLAY) }
                 TvButton("PAUSE", Modifier.weight(1f).height(50.dp)) { remote?.sendKey(AndroidTvKey.PAUSE) }
-                TvButton("MENU", Modifier.weight(1f).height(50.dp)) { remote?.sendKey(AndroidTvKey.MENU) }
+                TvButton("SETTINGS", Modifier.weight(1f).height(50.dp)) { remote?.sendKey(AndroidTvKey.SETTINGS) }
             }
             Spacer(Modifier.height(14.dp))
             AppShortcutsRow(isSamsung = false) { app ->
