@@ -37,6 +37,8 @@ fun GoogleTvRemoteScreen(context: Context, device: FoundDevice, onBack: () -> Un
     var busy by remember { mutableStateOf(false) }
     var connected by remember { mutableStateOf(false) }
     var audioDeviceId by remember { mutableStateOf<Long?>(null) }
+    var textInputReady by remember { mutableStateOf(false) }
+    var typedText by remember { mutableStateOf("") }
     val identity = remember { AndroidTvIdentity.load(context) }
     var pairing by remember { mutableStateOf<AndroidTvPairing?>(null) }
     var remote by remember { mutableStateOf<AndroidTvRemote?>(null) }
@@ -185,6 +187,33 @@ fun GoogleTvRemoteScreen(context: Context, device: FoundDevice, onBack: () -> Un
                 remote?.launchApp(app.googlePackage, app.googleAppLink)
                 status = "Sent " + app.name + " launch request"
             }
+            Spacer(Modifier.height(16.dp))
+            Text("PHONE KEYBOARD", color = Color(0xFF92959E), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(6.dp))
+            OutlinedTextField(
+                value = typedText,
+                onValueChange = { typedText = it },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = connected,
+                singleLine = true,
+                label = { Text("Type here, then send to TV") },
+                placeholder = { Text(if (textInputReady) "TV text field is ready" else "Select a search or text box on TV first") }
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = {
+                    val sent = remote?.sendText(typedText) == true
+                    if (sent) typedText = ""
+                    status = if (sent) "Text sent to Google TV" else "No active TV text field"
+                },
+                enabled = connected && textInputReady && typedText.isNotEmpty(),
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF303238))
+            ) { Text("SEND TEXT TO TV", fontWeight = FontWeight.Bold) }
+            Text(
+                if (textInputReady) "TV is ready for text input." else "Open a text field on the TV to enable sending.",
+                color = Color(0xFF92959E), fontSize = 10.sp
+            )
             Spacer(Modifier.height(14.dp))
             Button(
                 onClick = {
@@ -192,7 +221,8 @@ fun GoogleTvRemoteScreen(context: Context, device: FoundDevice, onBack: () -> Un
                     val client = AndroidTvRemote(device.host, identity, onDisconnected = { message ->
                         connected = false
                         status = message
-                    }, onAudioDeviceChanged = { id -> audioDeviceId = id })
+                    }, onAudioDeviceChanged = { id -> audioDeviceId = id },
+                        onTextFieldChanged = { readyForText -> textInputReady = readyForText })
                     remote?.close()
                     remote = client
                     scope.launch {
