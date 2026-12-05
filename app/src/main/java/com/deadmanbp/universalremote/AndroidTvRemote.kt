@@ -289,10 +289,16 @@ class AndroidTvRemote(
     private val host: String,
     private val identity: AndroidTvIdentity,
     private val onDisconnected: (String) -> Unit,
-    private val onAudioDeviceChanged: (Long?) -> Unit = {}
+    private val onAudioDeviceChanged: (Long?) -> Unit = {},
+    private val onTextFieldChanged: (Boolean) -> Unit = {}
 ) : Closeable {
     @Volatile private var ready = false
     @Volatile private var audioDeviceId: Long? = null
+    @Volatile private var textFieldId = 0L
+    @Volatile private var textCounter = 0L
+    @Volatile private var textSelectionStart = 0L
+    @Volatile private var textSelectionEnd = 0L
+    @Volatile private var textInputReady = false
     private var connection: TvTlsConnection? = null
     private val writer = Executors.newSingleThreadExecutor()
 
@@ -323,7 +329,7 @@ class AndroidTvRemote(
         when {
             msg.has(1) -> send(PbWriter().apply {
                 message(1) {
-                    number(1, 1 or 2 or 32 or 64 or 512)
+                    number(1, 1 or 2 or 4 or 32 or 64 or 512)
                     message(2) { number(3, 1); string(4, "1"); string(5, "atvremote"); string(6, "1.0.0") }
                 }
             }.result())
@@ -336,6 +342,30 @@ class AndroidTvRemote(
                 val ping = msg.nested(8)?.num(1) ?: 0L
                 send(PbWriter().apply { message(9) { number(1, ping) } }.result())
             }
+            msg.has(20) -> {
+                // The TV reports the focused editor and its current text selection.
+                val editor = msg.nested(20)?.nested(1)
+                val text = msg.nested(20)?.nested(2)
+                textFieldId = editor?.num(1) ?: 0L
+                textInputReady = (editor?.num(2) ?: 0L) != 0L
+                textCounter = text?.num(1) ?: 0L
+                textSelectionStart = text?.num(3) ?: 0L
+                textSelectionEnd = text?.num(4) ?: textSelectionStart
+                onTextFieldChanged(textInputReady)
+            }
+            msg.has(22) -> {
+                val text = msg.nested(22)?.nested(2)
+                if (text != null) {
+                    textCounter = text.num(1) ?: textCounter
+                    textSelectionStart = text.num(3) ?: textSelectionStart
+                    textSelectionEnd = text.num(4) ?: textSelectionEnd
+                }
+            }
+            msg.has(24) -> {
+                textInputReady = false
+                textFieldId = 0L
+                onTextFieldChanged(false)
+            }
             msg.has(50) -> {
                 // Google TV supplies the active audio device ID in its volume status message.
                 audioDeviceId = msg.nested(50)?.num(1)
@@ -347,6 +377,28 @@ class AndroidTvRemote(
     fun sendKey(keyCode: Int) {
         if (!ready) return
         send(PbWriter().apply { message(10) { number(1, keyCode); number(2, 3) } }.result())
+    }
+
+    /**
+     * Insert text into the currently focused Google TV text field using its IME bridge.
+     */
+    fun sendText(text: String): Boolean {
+        if (!ready || !textInputReady || text.isEmpty()) return false
+        send(PbWriter().apply {
+            message(21) {
+                number(1, textFieldId)
+                number(2, textCounter)
+                message(3) {
+                    number(1, 2)
+                    message(2) {
+                        number(1, textSelectionStart)
+                        number(2, textSelectionEnd)
+                        string(3, text)
+                    }
+                }
+            }
+        }.result())
+        return true
     }
 
     /**
@@ -390,6 +442,9 @@ class AndroidTvRemote(
     private fun closeSocket() {
         ready = false
         audioDeviceId = null
+        textInputReady = false
+        textFieldId = 0L
+        onTextFieldChanged(false)
         onAudioDeviceChanged(null)
         runCatching { connection?.close() }
         connection = null
