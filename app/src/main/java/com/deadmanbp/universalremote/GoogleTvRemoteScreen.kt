@@ -1,6 +1,7 @@
 package com.deadmanbp.universalremote
 
 import android.content.Context
+import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -18,6 +19,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import kotlinx.coroutines.launch
 
 @Composable
@@ -31,9 +34,20 @@ fun GoogleTvRemoteScreen(context: Context, device: FoundDevice, onBack: () -> Un
     var status by remember { mutableStateOf(if (paired) "Paired identity saved" else "Not paired") }
     var busy by remember { mutableStateOf(false) }
     var connected by remember { mutableStateOf(false) }
+    var audioDeviceId by remember { mutableStateOf<Long?>(null) }
     val identity = remember { AndroidTvIdentity.load(context) }
     var pairing by remember { mutableStateOf<AndroidTvPairing?>(null) }
     var remote by remember { mutableStateOf<AndroidTvRemote?>(null) }
+
+    DisposableEffect(context) {
+        val window = (context as? Activity)?.window
+        if (window != null) WindowCompat.getInsetsController(window, window.decorView)
+            .hide(WindowInsetsCompat.Type.navigationBars())
+        onDispose {
+            if (window != null) WindowCompat.getInsetsController(window, window.decorView)
+                .show(WindowInsetsCompat.Type.navigationBars())
+        }
+    }
 
     DisposableEffect(device.host) {
         onDispose { pairing?.close(); remote?.close() }
@@ -154,9 +168,9 @@ fun GoogleTvRemoteScreen(context: Context, device: FoundDevice, onBack: () -> Un
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TvButton("MUTE", Modifier.weight(1f).height(62.dp)) { if (remote?.adjustVolume(2) != true) status = "Waiting for TV audio device information…" }
-                TvButton("VOL −", Modifier.weight(1f).height(62.dp)) { if (remote?.adjustVolume(1) != true) status = "Waiting for TV audio device information…" }
-                TvButton("VOL +", Modifier.weight(1f).height(62.dp)) { if (remote?.adjustVolume(0) != true) status = "Waiting for TV audio device information…" }
+                TvButton("MUTE", Modifier.weight(1f).height(62.dp)) { if (remote?.adjustVolume(2) != true) status = "No TV audio route received yet" }
+                TvButton("VOL −", Modifier.weight(1f).height(62.dp)) { if (remote?.adjustVolume(1) != true) status = "No TV audio route received yet" }
+                TvButton("VOL +", Modifier.weight(1f).height(62.dp)) { if (remote?.adjustVolume(0) != true) status = "No TV audio route received yet" }
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -173,10 +187,10 @@ fun GoogleTvRemoteScreen(context: Context, device: FoundDevice, onBack: () -> Un
             Button(
                 onClick = {
                     busy = true
-                    val client = AndroidTvRemote(device.host, identity) { message ->
+                    val client = AndroidTvRemote(device.host, identity, onDisconnected = { message ->
                         connected = false
                         status = message
-                    }
+                    }, onAudioDeviceChanged = { id -> audioDeviceId = id })
                     remote?.close()
                     remote = client
                     scope.launch {
