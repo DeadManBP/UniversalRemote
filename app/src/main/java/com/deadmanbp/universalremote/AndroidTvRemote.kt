@@ -291,6 +291,7 @@ class AndroidTvRemote(
     private val onDisconnected: (String) -> Unit
 ) : Closeable {
     @Volatile private var ready = false
+    @Volatile private var audioDeviceId: Long? = null
     private var connection: TvTlsConnection? = null
     private val writer = Executors.newSingleThreadExecutor()
 
@@ -330,6 +331,10 @@ class AndroidTvRemote(
                 val ping = msg.nested(8)?.num(1) ?: 0L
                 send(PbWriter().apply { message(9) { number(1, ping) } }.result())
             }
+            msg.has(50) -> {
+                // Google TV supplies the active audio device ID in its volume status message.
+                audioDeviceId = msg.nested(50)?.num(1)
+            }
             msg.has(40) -> ready = true
         }
     }
@@ -337,6 +342,23 @@ class AndroidTvRemote(
     fun sendKey(keyCode: Int) {
         if (!ready) return
         send(PbWriter().apply { message(10) { number(1, keyCode); number(2, 3) } }.result())
+    }
+
+    /**
+     * Adjust the TV audio device using the dedicated Remote v2 volume feature.
+     * Actions: 0 = raise, 1 = lower, 2 = toggle mute.
+     * Returns false until the TV has supplied its current audio device ID.
+     */
+    fun adjustVolume(action: Int): Boolean {
+        if (!ready || action !in 0..2) return false
+        val deviceId = audioDeviceId ?: return false
+        send(PbWriter().apply {
+            message(51) {
+                number(1, deviceId)
+                number(2, action)
+            }
+        }.result())
+        return true
     }
 
     /**
@@ -362,6 +384,7 @@ class AndroidTvRemote(
 
     private fun closeSocket() {
         ready = false
+        audioDeviceId = null
         runCatching { connection?.close() }
         connection = null
     }
