@@ -154,9 +154,9 @@ fun GoogleTvRemoteScreen(context: Context, device: FoundDevice, onBack: () -> Un
             }
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TvButton("MUTE", Modifier.weight(1f).height(56.dp)) { remote?.sendKey(AndroidTvKey.MUTE) }
-                TvButton("VOL −", Modifier.weight(1f).height(56.dp)) { remote?.sendKey(AndroidTvKey.VOLUME_DOWN) }
-                TvButton("VOL +", Modifier.weight(1f).height(56.dp)) { remote?.sendKey(AndroidTvKey.VOLUME_UP) }
+                TvButton("MUTE", Modifier.weight(1f).height(62.dp)) { if (remote?.adjustVolume(2) != true) status = "Waiting for TV audio device information…" }
+                TvButton("VOL −", Modifier.weight(1f).height(62.dp)) { if (remote?.adjustVolume(1) != true) status = "Waiting for TV audio device information…" }
+                TvButton("VOL +", Modifier.weight(1f).height(62.dp)) { if (remote?.adjustVolume(0) != true) status = "Waiting for TV audio device information…" }
             }
             Spacer(Modifier.height(10.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
