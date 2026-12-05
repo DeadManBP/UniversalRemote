@@ -3,6 +3,8 @@ package com.deadmanbp.universalremote
 import android.content.Context
 import android.app.Activity
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -53,7 +55,7 @@ fun GoogleTvRemoteScreen(context: Context, device: FoundDevice, onBack: () -> Un
         onDispose { pairing?.close(); remote?.close() }
     }
 
-    Column(Modifier.fillMaxSize().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 22.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
             Column(Modifier.weight(1f)) {
@@ -203,9 +205,9 @@ fun GoogleTvRemoteScreen(context: Context, device: FoundDevice, onBack: () -> Un
                     }
                 },
                 enabled = !busy,
-                modifier = Modifier.fillMaxWidth().height(50.dp),
+                modifier = Modifier.fillMaxWidth().height(58.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE04444))
-            ) { Text(if (busy) "CONNECTING…" else if (connected) "RECONNECT" else "CONNECT TO TV") }
+            ) { Text(if (busy) "CONNECTING…" else if (connected) "RECONNECT" else "CONNECT TO TV", fontSize = 16.sp, fontWeight = FontWeight.Bold) }
             Text("Your pairing certificate stays on this phone.", color = Color(0xFF92959E), fontSize = 10.sp)
         }
     }
