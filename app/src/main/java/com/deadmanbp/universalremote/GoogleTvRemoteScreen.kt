@@ -128,20 +128,20 @@ fun GoogleTvRemoteScreen(context: Context, device: FoundDevice, onBack: () -> Un
             Spacer(Modifier.height(14.dp))
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 Box(
-                    Modifier.size(268.dp).background(Color(0xFF1B1D22), CircleShape),
+                    Modifier.size(292.dp).background(Color(0xFF1B1D22), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Surface(
                         onClick = { remote?.sendKey(AndroidTvKey.OK) },
                         shape = CircleShape,
                         color = Color(0xFF303238),
-                        modifier = Modifier.size(104.dp)
+                        modifier = Modifier.size(116.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text("OK", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                         }
                     }
-                    TvButton("⌃", Modifier.align(Alignment.TopCenter).padding(top = 13.dp).size(58.dp), shape = CircleShape) { remote?.sendKey(AndroidTvKey.UP) }
+                    TvButton("⌃", Modifier.align(Alignment.TopCenter).padding(top = 13.dp).size(66.dp), shape = CircleShape) { remote?.sendKey(AndroidTvKey.UP) }
                     TvButton("‹", Modifier.align(Alignment.CenterStart).padding(start = 13.dp).size(58.dp), shape = CircleShape) { remote?.sendKey(AndroidTvKey.LEFT) }
                     TvButton("›", Modifier.align(Alignment.CenterEnd).padding(end = 13.dp).size(58.dp), shape = CircleShape) { remote?.sendKey(AndroidTvKey.RIGHT) }
                     TvButton("⌄", Modifier.align(Alignment.BottomCenter).padding(bottom = 13.dp).size(58.dp), shape = CircleShape) { remote?.sendKey(AndroidTvKey.DOWN) }
