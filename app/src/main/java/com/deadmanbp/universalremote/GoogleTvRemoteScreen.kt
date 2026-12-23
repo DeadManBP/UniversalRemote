@@ -45,6 +45,9 @@ fun GoogleTvRemoteScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showQuickActions by remember { mutableStateOf(false) }
     var showKeyboardInfo by remember { mutableStateOf(false) }
+    var showInputDialog by remember { mutableStateOf(false) }
+    val remotePrefs = remember { context.getSharedPreferences("remote_prefs", Context.MODE_PRIVATE) }
+    var xboxHdmiPort by remember { mutableIntStateOf(remotePrefs.getInt("xbox_hdmi_port", 1)) }
 
     val identity = remember { AndroidTvIdentity.load(context) }
     var pairing by remember { mutableStateOf<AndroidTvPairing?>(null) }
@@ -106,6 +109,11 @@ fun GoogleTvRemoteScreen(
         }
         when (action) {
             RemoteAction.POWER -> client.sendKey(AndroidTvKey.POWER)
+            RemoteAction.INPUT -> client.sendKey(AndroidTvKey.TV_INPUT)
+            RemoteAction.HDMI_1 -> client.sendKey(AndroidTvKey.HDMI_1)
+            RemoteAction.HDMI_2 -> client.sendKey(AndroidTvKey.HDMI_2)
+            RemoteAction.HDMI_3 -> client.sendKey(AndroidTvKey.HDMI_3)
+            RemoteAction.HDMI_4 -> client.sendKey(AndroidTvKey.HDMI_4)
             RemoteAction.UP -> client.sendKey(AndroidTvKey.UP)
             RemoteAction.DOWN -> client.sendKey(AndroidTvKey.DOWN)
             RemoteAction.LEFT -> client.sendKey(AndroidTvKey.LEFT)
@@ -280,7 +288,7 @@ fun GoogleTvRemoteScreen(
                     onOpenKeyboard = { showKeyboardInfo = true },
                     onOpenNumpad = { showNumpad = true },
                     onOpenQuickActions = { showQuickActions = true },
-                    onOpenSettings = { showSettings = true }
+                    onOpenInput = { showInputDialog = true }
                 )
 
                 Spacer(Modifier.height(10.dp))
@@ -304,7 +312,15 @@ fun GoogleTvRemoteScreen(
                 AppLauncherRow(
                     apps = DefaultStreamingApps,
                     onLaunchApp = { app ->
-                        if (connected) {
+                        if (app.id == "xbox") {
+                            val action = when (xboxHdmiPort) {
+                                2 -> RemoteAction.HDMI_2
+                                3 -> RemoteAction.HDMI_3
+                                4 -> RemoteAction.HDMI_4
+                                else -> RemoteAction.HDMI_1
+                            }
+                            handleAction(action)
+                        } else if (connected) {
                             remote?.launchApp(app.androidAppLink)
                         } else if (paired && !busy) {
                             connectTv()
@@ -312,10 +328,22 @@ fun GoogleTvRemoteScreen(
                             status = "Not connected • Tap settings to connect"
                         }
                     },
-                    onCustomize = { showQuickActions = true }
+                    onCustomize = { showInputDialog = true }
                 )
             }
         }
+    }
+
+    if (showInputDialog) {
+        InputSwitcherDialog(
+            xboxHdmiPort = xboxHdmiPort,
+            onSelectXboxPort = { port ->
+                xboxHdmiPort = port
+                remotePrefs.edit().putInt("xbox_hdmi_port", port).apply()
+            },
+            onAction = ::handleAction,
+            onDismiss = { showInputDialog = false }
+        )
     }
 
     if (showNumpad) {

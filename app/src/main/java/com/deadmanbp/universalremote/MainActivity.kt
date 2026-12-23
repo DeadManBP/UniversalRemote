@@ -200,10 +200,16 @@ fun UniversalRemoteApp(context: Context) {
                         }
                     )
                 } else {
+                    var xboxHdmiPort by remember { mutableIntStateOf(remotePrefs.getInt("xbox_hdmi_port", 1)) }
                     SamsungRemoteScreen(
                         device = device,
                         status = remoteStatus,
                         connected = connected,
+                        xboxHdmiPort = xboxHdmiPort,
+                        onSelectXboxPort = { port ->
+                            xboxHdmiPort = port
+                            remotePrefs.edit().putInt("xbox_hdmi_port", port).apply()
+                        },
                         onConnect = { connectSamsungIfNeeded(device, force = true) },
                         onAction = { action ->
                             if (!connected) {
@@ -212,6 +218,11 @@ fun UniversalRemoteApp(context: Context) {
                             }
                             val key = when (action) {
                                 RemoteAction.POWER -> "KEY_POWER"
+                                RemoteAction.INPUT -> "KEY_SOURCE"
+                                RemoteAction.HDMI_1 -> "KEY_HDMI1"
+                                RemoteAction.HDMI_2 -> "KEY_HDMI2"
+                                RemoteAction.HDMI_3 -> "KEY_HDMI3"
+                                RemoteAction.HDMI_4 -> "KEY_HDMI4"
                                 RemoteAction.UP -> "KEY_UP"
                                 RemoteAction.DOWN -> "KEY_DOWN"
                                 RemoteAction.LEFT -> "KEY_LEFT"
@@ -283,6 +294,8 @@ private fun SamsungRemoteScreen(
     device: FoundDevice,
     status: String,
     connected: Boolean,
+    xboxHdmiPort: Int,
+    onSelectXboxPort: (Int) -> Unit,
     onConnect: () -> Unit,
     onAction: (RemoteAction) -> Unit,
     onLaunchApp: (StreamingApp) -> Unit,
@@ -294,6 +307,7 @@ private fun SamsungRemoteScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showQuickActions by remember { mutableStateOf(false) }
     var showKeyboardInfo by remember { mutableStateOf(false) }
+    var showInputDialog by remember { mutableStateOf(false) }
 
     RemoteAmbientBackground {
         Column(
@@ -321,7 +335,7 @@ private fun SamsungRemoteScreen(
                 onOpenKeyboard = { showKeyboardInfo = true },
                 onOpenNumpad = { showNumpad = true },
                 onOpenQuickActions = { showQuickActions = true },
-                onOpenSettings = { showSettings = true }
+                onOpenInput = { showInputDialog = true }
             )
 
             Spacer(Modifier.height(10.dp))
@@ -344,10 +358,31 @@ private fun SamsungRemoteScreen(
 
             AppLauncherRow(
                 apps = DefaultStreamingApps,
-                onLaunchApp = onLaunchApp,
-                onCustomize = { showQuickActions = true }
+                onLaunchApp = { app ->
+                    if (app.id == "xbox") {
+                        val action = when (xboxHdmiPort) {
+                            2 -> RemoteAction.HDMI_2
+                            3 -> RemoteAction.HDMI_3
+                            4 -> RemoteAction.HDMI_4
+                            else -> RemoteAction.HDMI_1
+                        }
+                        onAction(action)
+                    } else {
+                        onLaunchApp(app)
+                    }
+                },
+                onCustomize = { showInputDialog = true }
             )
         }
+    }
+
+    if (showInputDialog) {
+        InputSwitcherDialog(
+            xboxHdmiPort = xboxHdmiPort,
+            onSelectXboxPort = onSelectXboxPort,
+            onAction = onAction,
+            onDismiss = { showInputDialog = false }
+        )
     }
 
     if (showNumpad) {
