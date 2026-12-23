@@ -65,7 +65,8 @@ object RemoteColors {
 }
 
 enum class RemoteAction {
-    POWER,
+    POWER, INPUT,
+    HDMI_1, HDMI_2, HDMI_3, HDMI_4,
     UP, DOWN, LEFT, RIGHT, OK,
     BACK, HOME, MENU,
     CHANNEL_UP, CHANNEL_DOWN,
@@ -82,6 +83,7 @@ data class StreamingApp(
 )
 
 val DefaultStreamingApps = listOf(
+    StreamingApp("xbox", "Xbox", "", ""),
     StreamingApp("youtube", "YouTube", "111299001912", "https://www.youtube.com"),
     StreamingApp("netflix", "Netflix", "3201907018807", "https://www.netflix.com"),
     StreamingApp("prime", "Prime Video", "3201910019365", "https://app.primevideo.com"),
@@ -419,6 +421,36 @@ private fun AppTile(app: StreamingApp, onClick: () -> Unit) {
                     }
                 }
             }
+            "xbox" -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF107C10), Color(0xFF0A4D0A))
+                            ),
+                            shape
+                        )
+                        .border(1.dp, Color(0xFF2BB62B).copy(alpha = 0.5f), shape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Rounded.SportsEsports,
+                            contentDescription = "Xbox",
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            text = "XBOX",
+                            color = Color.White,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 8.sp,
+                            letterSpacing = 0.6.sp
+                        )
+                    }
+                }
+            }
             else -> {
                 Box(
                     modifier = Modifier
@@ -440,7 +472,7 @@ fun ModeAndToolBar(
     onOpenKeyboard: () -> Unit,
     onOpenNumpad: () -> Unit,
     onOpenQuickActions: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenInput: () -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -476,7 +508,7 @@ fun ModeAndToolBar(
             ToolSquareButton(Icons.Rounded.Keyboard, "Keyboard", onOpenKeyboard)
             ToolSquareButton(Icons.Rounded.Dialpad, "Numpad", onOpenNumpad)
             ToolSquareButton(Icons.Rounded.Bolt, "Quick Actions", onOpenQuickActions)
-            ToolSquareButton(Icons.Rounded.Tune, "Controls", onOpenSettings)
+            ToolSquareButton(Icons.Rounded.Input, "Input / Xbox", onOpenInput)
         }
     }
 }
@@ -1197,6 +1229,163 @@ fun DevicePickerDialog(
         confirmButton = {
             TextButton(onClick = onDismiss) {
                 Text("Done", color = RemoteColors.GradEnd)
+            }
+        }
+    )
+}
+
+@Composable
+fun InputSwitcherDialog(
+    xboxHdmiPort: Int,
+    onSelectXboxPort: (Int) -> Unit,
+    onAction: (RemoteAction) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val hdmiActions = listOf(
+        1 to RemoteAction.HDMI_1,
+        2 to RemoteAction.HDMI_2,
+        3 to RemoteAction.HDMI_3,
+        4 to RemoteAction.HDMI_4
+    )
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = RemoteColors.CardDark,
+        titleContentColor = RemoteColors.TextPrimary,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Input, contentDescription = null, tint = RemoteColors.GradEnd)
+                Spacer(Modifier.width(10.dp))
+                Text("TV Input & Xbox", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            }
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(RemoteColors.AccentGradient)
+                        .clickable {
+                            onAction(RemoteAction.INPUT)
+                            onDismiss()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Open TV Source / Input Menu",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF107C10), Color(0xFF0A4D0A))
+                            )
+                        )
+                        .clickable {
+                            val action = hdmiActions.firstOrNull { it.first == xboxHdmiPort }?.second ?: RemoteAction.HDMI_1
+                            onAction(action)
+                            onDismiss()
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.SportsEsports, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Switch to Xbox (HDMI $xboxHdmiPort)",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                    }
+                }
+
+                Text(
+                    text = "Direct HDMI Inputs",
+                    color = RemoteColors.TextMuted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    hdmiActions.forEach { (port, action) ->
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(RemoteColors.ButtonSurface)
+                                .border(1.dp, RemoteColors.CardBorder, RoundedCornerShape(12.dp))
+                                .clickable {
+                                    onAction(action)
+                                    onDismiss()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "HDMI $port",
+                                color = RemoteColors.TextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Xbox HDMI Port (for Xbox button)",
+                    color = RemoteColors.TextMuted,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    (1..4).forEach { port ->
+                        val isSelected = port == xboxHdmiPort
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (isSelected) Color(0xFF107C10) else RemoteColors.ButtonSurface)
+                                .border(
+                                    1.dp,
+                                    if (isSelected) Color(0xFF2BB62B) else RemoteColors.CardBorder,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable { onSelectXboxPort(port) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "$port",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = RemoteColors.GradEnd)
             }
         }
     )
