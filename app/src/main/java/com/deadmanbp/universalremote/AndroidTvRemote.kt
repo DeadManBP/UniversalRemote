@@ -280,9 +280,13 @@ class AndroidTvPairing(private val host: String, private val identity: AndroidTv
 
 object AndroidTvKey {
     const val HOME = 3; const val BACK = 4
+    const val NUM_0 = 7; const val NUM_1 = 8; const val NUM_2 = 9; const val NUM_3 = 10; const val NUM_4 = 11
+    const val NUM_5 = 12; const val NUM_6 = 13; const val NUM_7 = 14; const val NUM_8 = 15; const val NUM_9 = 16
     const val UP = 19; const val DOWN = 20; const val LEFT = 21; const val RIGHT = 22; const val OK = 23
     const val VOLUME_UP = 24; const val VOLUME_DOWN = 25; const val POWER = 26
-    const val MENU = 82; const val PLAY = 126; const val PAUSE = 127; const val MUTE = 164
+    const val MENU = 82; const val PLAY_PAUSE = 85; const val REWIND = 89; const val FAST_FORWARD = 90
+    const val PLAY = 126; const val PAUSE = 127; const val MUTE = 164
+    const val CHANNEL_UP = 166; const val CHANNEL_DOWN = 167
 }
 
 class AndroidTvRemote(
@@ -337,6 +341,11 @@ class AndroidTvRemote(
     fun sendKey(keyCode: Int) {
         if (!ready) return
         send(PbWriter().apply { message(10) { number(1, keyCode); number(2, 3) } }.result())
+    }
+
+    fun launchApp(appLink: String) {
+        if (!ready) return
+        send(PbWriter().apply { message(90) { string(1, appLink) } }.result())
     }
 
     private fun send(payload: ByteArray) {

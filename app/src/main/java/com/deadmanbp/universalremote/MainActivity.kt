@@ -1,66 +1,64 @@
 package com.deadmanbp.universalremote
 
 import android.content.Context
-import android.text.Html
-import android.util.Base64
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.text.Html
+import android.util.Base64
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.net.wifi.WifiManager
-import android.os.Handler
-import android.os.Looper
-import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.Inet4Address
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.NetworkInterface
-import java.net.Socket
-import java.net.URL
-import java.util.Collections
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.Inet4Address
+import java.net.InetSocketAddress
+import java.net.NetworkInterface
+import java.net.Socket
+import java.net.URL
+import java.security.SecureRandom
+import java.security.cert.X509Certificate
+import java.util.Collections
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
-import java.security.SecureRandom
-import java.security.cert.X509Certificate
-
-private val Background = Color(0xFF101114)
-private val SurfaceDark = Color(0xFF1B1D22)
-private val Accent = Color(0xFFE04444)
-private val Muted = Color(0xFF92959E)
 
 data class FoundDevice(val name: String, val type: String, val host: String, val port: Int)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         setContent { UniversalRemoteApp(this) }
     }
 }
@@ -72,6 +70,7 @@ fun UniversalRemoteApp(context: Context) {
     var devices by remember { mutableStateOf(listOf<FoundDevice>()) }
     var status by remember { mutableStateOf("Ready to discover TVs on your Wi-Fi network") }
     var showRemote by remember { mutableStateOf(false) }
+    var showDevicePicker by remember { mutableStateOf(false) }
     var remoteStatus by remember { mutableStateOf("Not connected") }
     var connected by remember { mutableStateOf(false) }
     val prefs = remember { context.getSharedPreferences("tv_tokens", Context.MODE_PRIVATE) }
@@ -83,13 +82,6 @@ fun UniversalRemoteApp(context: Context) {
         )
     }
 
-    BackHandler(enabled = showRemote) {
-        remoteClient.disconnect()
-        showRemote = false
-        connected = false
-        remoteStatus = "Disconnected"
-    }
-
     val discoverer = remember {
         TvDiscovery(context) { device ->
             val cleanName = Html.fromHtml(device.name, Html.FROM_HTML_MODE_LEGACY).toString()
@@ -99,178 +91,479 @@ fun UniversalRemoteApp(context: Context) {
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(
-        primary = Accent, background = Background, surface = SurfaceDark,
-        onBackground = Color.White, onSurface = Color.White
-    )) {
-        Surface(modifier = Modifier.fillMaxSize(), color = Background) {
+    fun startScan() {
+        devices = emptyList()
+        scanning = true
+        status = "Searching for Samsung and Google TVs…"
+        discoverer.start {
+            scanning = false
+            status = if (devices.isEmpty()) {
+                "No compatible services found yet. Make sure your TV is on and connected to Wi-Fi."
+            } else {
+                "Discovery finished • ${devices.size} device(s) found"
+            }
+        }
+    }
+
+    fun selectDevice(device: FoundDevice) {
+        remoteClient.disconnect()
+        connected = false
+        selected = device
+        showRemote = true
+        showDevicePicker = false
+        if (device.type.contains("Samsung", ignoreCase = true)) {
+            val savedToken = prefs.getString(device.host, null)
+            remoteStatus = "Connecting…"
+            remoteClient.connect(device.host, savedToken)
+        }
+    }
+
+    BackHandler(enabled = showRemote) {
+        remoteClient.disconnect()
+        showRemote = false
+        connected = false
+        remoteStatus = "Disconnected"
+    }
+
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = RemoteColors.GradStart,
+            background = RemoteColors.BgBase,
+            surface = RemoteColors.CardDark,
+            onBackground = RemoteColors.TextPrimary,
+            onSurface = RemoteColors.TextPrimary
+        )
+    ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = RemoteColors.BgBase) {
             if (showRemote && selected != null) {
                 val device = selected!!
                 if (!device.type.contains("Samsung", ignoreCase = true)) {
-                    GoogleTvRemoteScreen(context, device) {
-                        showRemote = false
-                        selected = null
-                    }
-                } else Column(
-                    modifier = Modifier.fillMaxSize().padding(22.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(onClick = {
-                            remoteClient.disconnect()
+                    GoogleTvRemoteScreen(
+                        context = context,
+                        device = device,
+                        onOpenDevicePicker = { showDevicePicker = true },
+                        onBack = {
                             showRemote = false
-                            connected = false
-                        }) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
-                        Column(Modifier.weight(1f)) {
-                            Text(device.name, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                            Text("SAMSUNG TIZEN REMOTE", color = Muted, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                            selected = null
                         }
-                        Box(Modifier.size(10.dp).background(if (connected) Color(0xFF4CAF50) else Accent, CircleShape))
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Text(remoteStatus, color = Muted, fontSize = 12.sp)
-                    Spacer(Modifier.height(24.dp))
-                    RemoteKeyButton("▲", Modifier.size(76.dp)) { remoteClient.sendKey("KEY_UP") }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        RemoteKeyButton("◀", Modifier.size(76.dp)) { remoteClient.sendKey("KEY_LEFT") }
-                        Spacer(Modifier.width(16.dp))
-                        RemoteKeyButton("OK", Modifier.size(86.dp), true) { remoteClient.sendKey("KEY_ENTER") }
-                        Spacer(Modifier.width(16.dp))
-                        RemoteKeyButton("▶", Modifier.size(76.dp)) { remoteClient.sendKey("KEY_RIGHT") }
-                    }
-                    RemoteKeyButton("▼", Modifier.size(76.dp)) { remoteClient.sendKey("KEY_DOWN") }
-                    Spacer(Modifier.height(22.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        RemoteKeyButton("BACK", Modifier.weight(1f).height(54.dp)) { remoteClient.sendKey("KEY_RETURN") }
-                        Spacer(Modifier.width(12.dp))
-                        RemoteKeyButton("HOME", Modifier.weight(1f).height(54.dp)) { remoteClient.sendKey("KEY_HOME") }
-                    }
-                    Spacer(Modifier.height(14.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        RemoteKeyButton("VOL −", Modifier.weight(1f).height(58.dp)) { remoteClient.sendKey("KEY_VOLDOWN") }
-                        RemoteKeyButton("MUTE", Modifier.weight(1f).height(58.dp)) { remoteClient.sendKey("KEY_MUTE") }
-                        RemoteKeyButton("VOL +", Modifier.weight(1f).height(58.dp)) { remoteClient.sendKey("KEY_VOLUP") }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        RemoteKeyButton("CH −", Modifier.weight(1f).height(54.dp)) { remoteClient.sendKey("KEY_CHDOWN") }
-                        RemoteKeyButton("PLAY / PAUSE", Modifier.weight(1.5f).height(54.dp)) { remoteClient.sendKey("KEY_PLAY") }
-                        RemoteKeyButton("CH +", Modifier.weight(1f).height(54.dp)) { remoteClient.sendKey("KEY_CHUP") }
-                    }
-                    Spacer(Modifier.weight(1f))
-                    Button(
-                        onClick = {
+                    )
+                } else {
+                    SamsungRemoteScreen(
+                        device = device,
+                        status = remoteStatus,
+                        connected = connected,
+                        onConnect = {
                             val savedToken = prefs.getString(device.host, null)
                             remoteClient.connect(device.host, savedToken)
                         },
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent)
-                    ) { Text(if (connected) "RECONNECT" else "CONNECT TO TV", fontWeight = FontWeight.Bold) }
-                    Text("Approve the connection prompt on your Samsung TV if it appears.", color = Muted, fontSize = 11.sp)
+                        onAction = { action ->
+                            val key = when (action) {
+                                RemoteAction.POWER -> "KEY_POWER"
+                                RemoteAction.UP -> "KEY_UP"
+                                RemoteAction.DOWN -> "KEY_DOWN"
+                                RemoteAction.LEFT -> "KEY_LEFT"
+                                RemoteAction.RIGHT -> "KEY_RIGHT"
+                                RemoteAction.OK -> "KEY_ENTER"
+                                RemoteAction.BACK -> "KEY_RETURN"
+                                RemoteAction.HOME -> "KEY_HOME"
+                                RemoteAction.MENU -> "KEY_MENU"
+                                RemoteAction.CHANNEL_UP -> "KEY_CHUP"
+                                RemoteAction.CHANNEL_DOWN -> "KEY_CHDOWN"
+                                RemoteAction.REWIND -> "KEY_REWIND"
+                                RemoteAction.PLAY_PAUSE -> "KEY_PLAY"
+                                RemoteAction.FAST_FORWARD -> "KEY_FF"
+                                RemoteAction.VOLUME_DOWN -> "KEY_VOLDOWN"
+                                RemoteAction.MUTE -> "KEY_MUTE"
+                                RemoteAction.VOLUME_UP -> "KEY_VOLUP"
+                                RemoteAction.NUM_0 -> "KEY_0"
+                                RemoteAction.NUM_1 -> "KEY_1"
+                                RemoteAction.NUM_2 -> "KEY_2"
+                                RemoteAction.NUM_3 -> "KEY_3"
+                                RemoteAction.NUM_4 -> "KEY_4"
+                                RemoteAction.NUM_5 -> "KEY_5"
+                                RemoteAction.NUM_6 -> "KEY_6"
+                                RemoteAction.NUM_7 -> "KEY_7"
+                                RemoteAction.NUM_8 -> "KEY_8"
+                                RemoteAction.NUM_9 -> "KEY_9"
+                            }
+                            remoteClient.sendKey(key)
+                        },
+                        onLaunchApp = { app -> remoteClient.launchApp(app.samsungAppId) },
+                        onOpenDevicePicker = { showDevicePicker = true },
+                        onBack = {
+                            remoteClient.disconnect()
+                            showRemote = false
+                            connected = false
+                        }
+                    )
                 }
             } else {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(horizontal = 22.dp, vertical = 26.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Tv, null, tint = Accent, modifier = Modifier.size(30.dp))
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text("UNIVERSAL", fontSize = 19.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp)
-                            Text("REMOTE CONTROL", fontSize = 11.sp, color = Muted, letterSpacing = 2.sp)
-                        }
-                        Box(Modifier.size(10.dp).background(Accent, CircleShape))
-                    }
-                    Spacer(Modifier.height(30.dp))
-                    Card(colors = CardDefaults.cardColors(containerColor = SurfaceDark), shape = RoundedCornerShape(20.dp), modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(18.dp)) {
-                            Text("CURRENT DEVICE", color = Muted, fontSize = 10.sp, letterSpacing = 1.8.sp)
-                            Spacer(Modifier.height(8.dp))
-                            Text(selected?.name ?: "No TV selected", fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                            Text(status, color = Muted, fontSize = 12.sp)
-                        }
-                    }
-                    Spacer(Modifier.height(18.dp))
-                    Button(
-                        onClick = {
-                            devices = emptyList()
-                            scanning = true
-                            status = "Searching for Samsung and Google TVs…"
-                            discoverer.start {
-                                scanning = false
-                                status = if (devices.isEmpty()) "No compatible services found yet. Make sure both TVs are on and connected to Wi-Fi." else "Discovery finished • ${devices.size} device(s) found"
-                            }
-                        },
-                        enabled = !scanning,
-                        colors = ButtonDefaults.buttonColors(containerColor = Accent),
-                        modifier = Modifier.fillMaxWidth().height(52.dp),
-                        shape = RoundedCornerShape(14.dp)
-                    ) {
-                        if (scanning) CircularProgressIndicator(Modifier.size(19.dp), color = Color.White, strokeWidth = 2.dp)
-                        else Icon(Icons.Default.WifiFind, null)
-                        Spacer(Modifier.width(9.dp))
-                        Text(if (scanning) "SCANNING NETWORK…" else "FIND MY TVS", fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                    }
-                    Spacer(Modifier.height(20.dp))
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("DISCOVERED DEVICES", color = Muted, fontSize = 11.sp, letterSpacing = 1.5.sp)
-                        Spacer(Modifier.weight(1f))
-                        Text("${devices.size}", color = Accent, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.height(9.dp))
-                    if (devices.isEmpty()) {
-                        Box(Modifier.fillMaxWidth().weight(1f).border(1.dp, Color(0xFF303239), RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Icon(Icons.Default.TvOff, null, tint = Muted, modifier = Modifier.size(38.dp))
-                                Spacer(Modifier.height(10.dp))
-                                Text("No televisions found", color = Muted)
-                                Text("Tap Find My TVs to scan your network", color = Muted, fontSize = 11.sp)
-                            }
-                        }
-                    } else {
-                        Column(Modifier.weight(1f)) {
-                            devices.forEach { device ->
-                                Card(
-                                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).clickable {
-                                        selected = device
-                                        showRemote = true
-                                        if (device.type.contains("Samsung")) {
-                                            remoteStatus = "Ready to connect to ${device.host}"
-                                        }
-                                    },
-                                    colors = CardDefaults.cardColors(containerColor = SurfaceDark)
-                                ) {
-                                    Row(Modifier.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Icon(Icons.Default.Tv, null, tint = Accent)
-                                        Spacer(Modifier.width(12.dp))
-                                        Column(Modifier.weight(1f)) {
-                                            Text(device.name, fontWeight = FontWeight.Bold)
-                                            Text("${device.type} • ${device.host}:${device.port}", color = Muted, fontSize = 11.sp)
-                                        }
-                                        Icon(Icons.Default.ChevronRight, null, tint = Muted)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    Text("BUILD 0.3.0 • LOCAL NETWORK ONLY", color = Color(0xFF62656E), fontSize = 9.sp, letterSpacing = 1.2.sp)
-                }
+                DiscoveryHomeScreen(
+                    devices = devices,
+                    selected = selected,
+                    scanning = scanning,
+                    status = status,
+                    onScan = ::startScan,
+                    onSelectDevice = ::selectDevice
+                )
+            }
+
+            if (showDevicePicker) {
+                DevicePickerDialog(
+                    devices = devices,
+                    selectedDevice = selected,
+                    scanning = scanning,
+                    discoveryStatus = status,
+                    onScan = ::startScan,
+                    onSelect = ::selectDevice,
+                    onDismiss = { showDevicePicker = false }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun RemoteKeyButton(label: String, modifier: Modifier = Modifier, accent: Boolean = false, onClick: () -> Unit) {
-    Surface(
-        modifier = modifier.clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = if (accent) Accent else SurfaceDark,
-        tonalElevation = 2.dp
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = if (label.length > 5) 11.sp else 18.sp)
+private fun SamsungRemoteScreen(
+    device: FoundDevice,
+    status: String,
+    connected: Boolean,
+    onConnect: () -> Unit,
+    onAction: (RemoteAction) -> Unit,
+    onLaunchApp: (StreamingApp) -> Unit,
+    onOpenDevicePicker: () -> Unit,
+    onBack: () -> Unit
+) {
+    var touchpadMode by remember { mutableStateOf(false) }
+    var showNumpad by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showQuickActions by remember { mutableStateOf(false) }
+    var showKeyboardInfo by remember { mutableStateOf(false) }
+
+    RemoteAmbientBackground {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            RemoteTopBar(
+                deviceName = device.name,
+                statusText = status,
+                connected = connected,
+                onSelectDevice = onOpenDevicePicker,
+                onOpenSettings = { showSettings = true },
+                onPower = { onAction(RemoteAction.POWER) }
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            AppLauncherRow(
+                apps = DefaultStreamingApps,
+                onLaunchApp = onLaunchApp,
+                onCustomize = { showQuickActions = true }
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            ModeAndToolBar(
+                touchpadMode = touchpadMode,
+                onToggleMode = { touchpadMode = it },
+                onOpenKeyboard = { showKeyboardInfo = true },
+                onOpenNumpad = { showNumpad = true },
+                onOpenQuickActions = { showQuickActions = true },
+                onOpenSettings = { showSettings = true }
+            )
+
+            Spacer(Modifier.weight(1f))
+
+            if (touchpadMode) {
+                TouchpadSurface(onAction = onAction)
+            } else {
+                CircularDPad(onAction = onAction)
+            }
+
+            Spacer(Modifier.weight(1f))
+
+            NavigationPillBar(onAction = onAction)
+
+            Spacer(Modifier.height(12.dp))
+
+            MediaAndVolumeDock(onAction = onAction)
+        }
+    }
+
+    if (showNumpad) {
+        NumpadDialog(
+            onAction = onAction,
+            onDismiss = { showNumpad = false }
+        )
+    }
+
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            containerColor = RemoteColors.CardDark,
+            titleContentColor = RemoteColors.TextPrimary,
+            title = { Text("Connection & TV", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${device.name} (${device.type})", color = RemoteColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                    Text("${device.host}:${device.port}", color = RemoteColors.TextMuted, fontSize = 12.sp)
+                    Text("Status: $status", color = RemoteColors.TextMuted, fontSize = 12.sp)
+                    Text(
+                        "Approve the connection prompt on your Samsung TV if it appears.",
+                        color = RemoteColors.TextMuted,
+                        fontSize = 11.sp
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = {
+                            showSettings = false
+                            onConnect()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = RemoteColors.GradStart)
+                    ) {
+                        Text(if (connected) "Reconnect" else "Connect to TV")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showSettings = false
+                            onOpenDevicePicker()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Switch or Scan TVs", color = RemoteColors.TextPrimary)
+                    }
+                    TextButton(
+                        onClick = {
+                            showSettings = false
+                            onBack()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Back to TV List", color = RemoteColors.TextMuted)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSettings = false }) {
+                    Text("Close", color = RemoteColors.GradEnd)
+                }
+            }
+        )
+    }
+
+    if (showQuickActions) {
+        AlertDialog(
+            onDismissRequest = { showQuickActions = false },
+            containerColor = RemoteColors.CardDark,
+            titleContentColor = RemoteColors.TextPrimary,
+            title = { Text("Quick Actions", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { onAction(RemoteAction.POWER); showQuickActions = false }) {
+                        Text("Toggle Power", color = RemoteColors.TextPrimary)
+                    }
+                    TextButton(onClick = { onAction(RemoteAction.HOME); showQuickActions = false }) {
+                        Text("Go Home", color = RemoteColors.TextPrimary)
+                    }
+                    TextButton(onClick = { onAction(RemoteAction.MENU); showQuickActions = false }) {
+                        Text("Open Menu", color = RemoteColors.TextPrimary)
+                    }
+                    TextButton(onClick = { onAction(RemoteAction.MUTE); showQuickActions = false }) {
+                        Text("Mute / Unmute", color = RemoteColors.TextPrimary)
+                    }
+                    TextButton(onClick = { showQuickActions = false; onConnect() }) {
+                        Text("Reconnect TV", color = RemoteColors.GradEnd)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQuickActions = false }) {
+                    Text("Close", color = RemoteColors.GradEnd)
+                }
+            }
+        )
+    }
+
+    if (showKeyboardInfo) {
+        AlertDialog(
+            onDismissRequest = { showKeyboardInfo = false },
+            containerColor = RemoteColors.CardDark,
+            titleContentColor = RemoteColors.TextPrimary,
+            title = { Text("Keyboard Input", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Live keyboard text entry is not yet enabled for this TV protocol. Use the D-Pad or Touchpad to navigate on-screen keyboards.",
+                    color = RemoteColors.TextMuted,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showKeyboardInfo = false }) {
+                    Text("OK", color = RemoteColors.GradEnd)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun DiscoveryHomeScreen(
+    devices: List<FoundDevice>,
+    selected: FoundDevice?,
+    scanning: Boolean,
+    status: String,
+    onScan: () -> Unit,
+    onSelectDevice: (FoundDevice) -> Unit
+) {
+    RemoteAmbientBackground {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 22.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(RemoteColors.AccentGradient),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Rounded.Tv, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("UNIVERSAL", fontSize = 18.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp, color = RemoteColors.TextPrimary)
+                    Text("REMOTE CONTROL", fontSize = 11.sp, color = RemoteColors.TextMuted, letterSpacing = 2.sp)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(9.dp)
+                        .background(if (devices.isNotEmpty()) RemoteColors.ConnectedGreen else RemoteColors.GradEnd, CircleShape)
+                )
+            }
+
+            Spacer(Modifier.height(24.dp))
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(RemoteColors.CardDark)
+                    .border(1.dp, RemoteColors.CardBorder, RoundedCornerShape(22.dp))
+                    .padding(18.dp)
+            ) {
+                Text("CURRENT DEVICE", color = RemoteColors.TextMuted, fontSize = 10.sp, letterSpacing = 1.6.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(selected?.name ?: "No TV selected", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = RemoteColors.TextPrimary)
+                Spacer(Modifier.height(2.dp))
+                Text(status, color = RemoteColors.TextMuted, fontSize = 12.sp)
+            }
+
+            Spacer(Modifier.height(16.dp))
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(RemoteColors.AccentGradient)
+                    .clickable(enabled = !scanning, onClick = onScan),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (scanning) {
+                        CircularProgressIndicator(Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.Rounded.WifiFind, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = if (scanning) "SCANNING NETWORK…" else "FIND MY TVS",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("DISCOVERED DEVICES", color = RemoteColors.TextMuted, fontSize = 11.sp, letterSpacing = 1.5.sp)
+                Spacer(Modifier.weight(1f))
+                Text("${devices.size}", color = RemoteColors.GradEnd, fontWeight = FontWeight.Bold)
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            if (devices.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(RemoteColors.CardDark.copy(alpha = 0.6f))
+                        .border(1.dp, RemoteColors.CardBorder, RoundedCornerShape(22.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Rounded.TvOff, null, tint = RemoteColors.TextMuted, modifier = Modifier.size(38.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Text("No televisions found", color = RemoteColors.TextPrimary, fontWeight = FontWeight.Medium)
+                        Spacer(Modifier.height(4.dp))
+                        Text("Tap Find My TVs to scan your network", color = RemoteColors.TextMuted, fontSize = 12.sp)
+                    }
+                }
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    devices.forEach { device ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(RemoteColors.CardDark)
+                                .border(1.dp, RemoteColors.CardBorder, RoundedCornerShape(18.dp))
+                                .clickable { onSelectDevice(device) }
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(RemoteColors.ButtonSurface),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Rounded.Tv, null, tint = RemoteColors.GradEnd, modifier = Modifier.size(20.dp))
+                            }
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(device.name, fontWeight = FontWeight.Bold, color = RemoteColors.TextPrimary)
+                                Text("${device.type} • ${device.host}:${device.port}", color = RemoteColors.TextMuted, fontSize = 11.sp)
+                            }
+                            Icon(Icons.Rounded.ChevronRight, null, tint = RemoteColors.TextMuted)
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+            Text("BUILD 0.3.0 • LOCAL NETWORK ONLY", color = Color(0xFF5D6170), fontSize = 9.sp, letterSpacing = 1.2.sp)
         }
     }
 }
@@ -303,7 +596,7 @@ class SamsungRemoteClient(
         currentHost = host
         disconnect()
         onConnected(false)
-        onStatus("Connecting… approve the request on your TV")
+        onStatus("Connecting… approve on TV")
         val name = Base64.encodeToString("Universal Remote".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         val tokenPart = token?.let { "&token=$it" } ?: ""
         val request = Request.Builder()
@@ -311,7 +604,7 @@ class SamsungRemoteClient(
             .build()
         socket = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                onStatus("Connection opened. Waiting for Samsung authorization…")
+                onStatus("Waiting for authorization…")
             }
             override fun onMessage(webSocket: WebSocket, text: String) {
                 runCatching {
@@ -322,16 +615,16 @@ class SamsungRemoteClient(
                             val newToken = data?.optString("token")?.takeIf { it.isNotBlank() && it != "null" }
                             if (newToken != null) onToken(currentHost, newToken)
                             onConnected(true)
-                            onStatus("Connected to Samsung TV")
+                            onStatus("Connected")
                         }
-                        "ms.channel.unauthorized" -> onStatus("Waiting for you to allow Universal Remote on the TV…")
-                        else -> onStatus("Samsung TV responded")
+                        "ms.channel.unauthorized" -> onStatus("Allow Universal Remote on TV…")
+                        else -> onStatus("Connected")
                     }
                 }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 onConnected(false)
-                onStatus("Connection failed: ${t.message ?: "check TV network remote settings"}")
+                onStatus("Connection failed: ${t.message ?: "check TV settings"}")
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
                 onConnected(false)
@@ -348,7 +641,19 @@ class SamsungRemoteClient(
                 .put("Option", "false")
                 .put("TypeOfRemote", "SendRemoteKey"))
         val sent = socket?.send(payload.toString()) ?: false
-        if (!sent) onStatus("Not connected. Connect to the TV first.")
+        if (!sent) onStatus("Not connected • Tap settings to connect")
+    }
+
+    fun launchApp(appId: String) {
+        val payload = JSONObject().put("method", "ms.channel.emit")
+            .put("params", JSONObject()
+                .put("event", "ed.apps.launch")
+                .put("to", "host")
+                .put("data", JSONObject()
+                    .put("appId", appId)
+                    .put("action_type", "NATIVE_LAUNCH")))
+        val sent = socket?.send(payload.toString()) ?: false
+        if (!sent) onStatus("Not connected • Tap settings to connect")
     }
 
     fun disconnect() {
