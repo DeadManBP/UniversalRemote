@@ -1304,7 +1304,7 @@ fun InputSwitcherDialog(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "Cycle HDMI",
+                            text = "TV / Cycle HDMI",
                             color = RemoteColors.TextPrimary,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp

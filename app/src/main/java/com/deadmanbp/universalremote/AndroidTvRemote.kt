@@ -287,7 +287,7 @@ object AndroidTvKey {
     const val MENU = 82; const val PLAY_PAUSE = 85; const val REWIND = 89; const val FAST_FORWARD = 90
     const val PLAY = 126; const val PAUSE = 127; const val MUTE = 164
     const val CHANNEL_UP = 166; const val CHANNEL_DOWN = 167
-    const val TV_INPUT = 178
+    const val TV = 170; const val TV_INPUT = 178
     const val HDMI_1 = 243; const val HDMI_2 = 244; const val HDMI_3 = 245; const val HDMI_4 = 246
 }
 

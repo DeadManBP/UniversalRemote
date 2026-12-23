@@ -110,7 +110,7 @@ fun GoogleTvRemoteScreen(
         when (action) {
             RemoteAction.POWER -> client.sendKey(AndroidTvKey.POWER)
             RemoteAction.INPUT -> client.sendKey(AndroidTvKey.TV_INPUT)
-            RemoteAction.HDMI_CYCLE -> client.sendKey(AndroidTvKey.TV_INPUT)
+            RemoteAction.HDMI_CYCLE -> client.sendKey(AndroidTvKey.TV)
             RemoteAction.HDMI_1 -> client.sendKey(AndroidTvKey.HDMI_1)
             RemoteAction.HDMI_2 -> client.sendKey(AndroidTvKey.HDMI_2)
             RemoteAction.HDMI_3 -> client.sendKey(AndroidTvKey.HDMI_3)
