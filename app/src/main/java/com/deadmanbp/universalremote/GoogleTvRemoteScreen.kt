@@ -2,16 +2,18 @@ package com.deadmanbp.universalremote
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -20,162 +22,391 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 
 @Composable
-fun GoogleTvRemoteScreen(context: Context, device: FoundDevice, onBack: () -> Unit) {
+fun GoogleTvRemoteScreen(
+    context: Context,
+    device: FoundDevice,
+    onOpenDevicePicker: () -> Unit,
+    onBack: () -> Unit
+) {
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("android_tv_remote", Context.MODE_PRIVATE) }
     val hosts = remember { prefs.getStringSet("paired_hosts", emptySet())?.toSet() ?: emptySet() }
     var paired by remember { mutableStateOf(device.host in hosts) }
     var started by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
-    var status by remember { mutableStateOf(if (paired) "Paired identity saved" else "Not paired") }
+    var status by remember { mutableStateOf(if (paired) "Paired • Tap to connect" else "Not paired") }
     var busy by remember { mutableStateOf(false) }
     var connected by remember { mutableStateOf(false) }
+    var touchpadMode by remember { mutableStateOf(false) }
+    var showNumpad by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showQuickActions by remember { mutableStateOf(false) }
+    var showKeyboardInfo by remember { mutableStateOf(false) }
+
     val identity = remember { AndroidTvIdentity.load(context) }
     var pairing by remember { mutableStateOf<AndroidTvPairing?>(null) }
     var remote by remember { mutableStateOf<AndroidTvRemote?>(null) }
+
+    fun connectTv() {
+        if (busy) return
+        busy = true
+        status = "Connecting…"
+        val client = AndroidTvRemote(device.host, identity) { message ->
+            connected = false
+            status = message
+        }
+        remote?.close()
+        remote = client
+        scope.launch {
+            val result = client.connect()
+            busy = false
+            result.onSuccess {
+                connected = true
+                status = "Connected"
+            }.onFailure {
+                connected = false
+                status = "Connection failed: " + (it.message ?: "unknown error")
+            }
+        }
+    }
+
+    LaunchedEffect(device.host, paired) {
+        if (paired && !connected && !busy) {
+            connectTv()
+        }
+    }
 
     DisposableEffect(device.host) {
         onDispose { pairing?.close(); remote?.close() }
     }
 
-    Column(Modifier.fillMaxSize().padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.Default.ArrowBack, "Back", tint = Color.White) }
-            Column(Modifier.weight(1f)) {
-                Text(device.name, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                Text("PHILIPS GOOGLE TV REMOTE", color = Color(0xFF92959E), fontSize = 10.sp)
-            }
-            Box(Modifier.size(10.dp).background(if (connected) Color(0xFF4CAF50) else Color(0xFFE04444), CircleShape))
+    fun handleAction(action: RemoteAction) {
+        val client = remote
+        if (client == null || !connected) {
+            status = "Not connected • Tap settings to connect"
+            return
         }
-        Spacer(Modifier.height(12.dp))
-        Text(status, color = Color(0xFF92959E), fontSize = 12.sp)
-
-        if (!paired) {
-            Spacer(Modifier.height(26.dp))
-            Text("PAIR WITH YOUR TV", fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            Spacer(Modifier.height(10.dp))
-            Text(
-                if (started) "A six-character code should now be showing on your Philips TV."
-                else "Pair once to authorize this phone. The certificate is saved in app storage.",
-                color = Color(0xFF92959E), fontSize = 12.sp
-            )
-            Spacer(Modifier.height(16.dp))
-            if (started) {
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { value -> code = value.uppercase().filter { it in "0123456789ABCDEF" }.take(6) },
-                    label = { Text("TV pairing code") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = {
-                        val session = pairing ?: return@Button
-                        busy = true
-                        scope.launch {
-                            val result = session.finish(code)
-                            busy = false
-                            result.onSuccess {
-                                paired = true
-                                prefs.edit().putStringSet("paired_hosts", (hosts + device.host).toSet()).apply()
-                                status = "Pairing successful. Connect to the TV."
-                            }.onFailure { status = it.message ?: "Pairing failed" }
-                        }
-                    },
-                    enabled = !busy && code.length == 6,
-                    modifier = Modifier.fillMaxWidth().height(50.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE04444))
-                ) { Text(if (busy) "VERIFYING…" else "VERIFY PAIRING CODE") }
-            } else {
-                Button(
-                    onClick = {
-                        busy = true
-                        val session = AndroidTvPairing(device.host, identity)
-                        pairing = session
-                        scope.launch {
-                            val result = session.begin()
-                            busy = false
-                            result.onSuccess {
-                                started = true
-                                status = "Enter the code displayed on the TV"
-                            }.onFailure { status = "Pairing could not start: " + (it.message ?: "unknown error") }
-                        }
-                    },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth().height(52.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE04444))
-                ) { Text(if (busy) "STARTING PAIRING…" else "START PAIRING") }
-            }
-        } else {
-            Spacer(Modifier.height(18.dp))
-            Text("NAVIGATION", color = Color(0xFF92959E), fontSize = 10.sp)
-            Spacer(Modifier.height(12.dp))
-            TvButton("▲", Modifier.size(72.dp)) { remote?.sendKey(AndroidTvKey.UP) }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TvButton("◀", Modifier.size(72.dp)) { remote?.sendKey(AndroidTvKey.LEFT) }
-                Spacer(Modifier.width(14.dp))
-                TvButton("OK", Modifier.size(82.dp), true) { remote?.sendKey(AndroidTvKey.OK) }
-                Spacer(Modifier.width(14.dp))
-                TvButton("▶", Modifier.size(72.dp)) { remote?.sendKey(AndroidTvKey.RIGHT) }
-            }
-            TvButton("▼", Modifier.size(72.dp)) { remote?.sendKey(AndroidTvKey.DOWN) }
-            Spacer(Modifier.height(18.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvButton("BACK", Modifier.weight(1f).height(52.dp)) { remote?.sendKey(AndroidTvKey.BACK) }
-                TvButton("HOME", Modifier.weight(1f).height(52.dp)) { remote?.sendKey(AndroidTvKey.HOME) }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvButton("VOL −", Modifier.weight(1f).height(54.dp)) { remote?.sendKey(AndroidTvKey.VOLUME_DOWN) }
-                TvButton("MUTE", Modifier.weight(1f).height(54.dp)) { remote?.sendKey(AndroidTvKey.MUTE) }
-                TvButton("VOL +", Modifier.weight(1f).height(54.dp)) { remote?.sendKey(AndroidTvKey.VOLUME_UP) }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TvButton("PLAY", Modifier.weight(1f).height(50.dp)) { remote?.sendKey(AndroidTvKey.PLAY) }
-                TvButton("PAUSE", Modifier.weight(1f).height(50.dp)) { remote?.sendKey(AndroidTvKey.PAUSE) }
-                TvButton("MENU", Modifier.weight(1f).height(50.dp)) { remote?.sendKey(AndroidTvKey.MENU) }
-            }
-            Spacer(Modifier.weight(1f))
-            Button(
-                onClick = {
-                    busy = true
-                    val client = AndroidTvRemote(device.host, identity) { message ->
-                        connected = false
-                        status = message
-                    }
-                    remote?.close()
-                    remote = client
-                    scope.launch {
-                        val result = client.connect()
-                        busy = false
-                        result.onSuccess {
-                            connected = true
-                            status = "Connected to Philips Google TV"
-                        }.onFailure { status = "Connection failed: " + (it.message ?: "unknown error") }
-                    }
-                },
-                enabled = !busy,
-                modifier = Modifier.fillMaxWidth().height(50.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE04444))
-            ) { Text(if (busy) "CONNECTING…" else if (connected) "RECONNECT" else "CONNECT TO TV") }
-            Text("Your pairing certificate stays on this phone.", color = Color(0xFF92959E), fontSize = 10.sp)
+        when (action) {
+            RemoteAction.POWER -> client.sendKey(AndroidTvKey.POWER)
+            RemoteAction.UP -> client.sendKey(AndroidTvKey.UP)
+            RemoteAction.DOWN -> client.sendKey(AndroidTvKey.DOWN)
+            RemoteAction.LEFT -> client.sendKey(AndroidTvKey.LEFT)
+            RemoteAction.RIGHT -> client.sendKey(AndroidTvKey.RIGHT)
+            RemoteAction.OK -> client.sendKey(AndroidTvKey.OK)
+            RemoteAction.BACK -> client.sendKey(AndroidTvKey.BACK)
+            RemoteAction.HOME -> client.sendKey(AndroidTvKey.HOME)
+            RemoteAction.MENU -> client.sendKey(AndroidTvKey.MENU)
+            RemoteAction.CHANNEL_UP -> client.sendKey(AndroidTvKey.CHANNEL_UP)
+            RemoteAction.CHANNEL_DOWN -> client.sendKey(AndroidTvKey.CHANNEL_DOWN)
+            RemoteAction.REWIND -> client.sendKey(AndroidTvKey.REWIND)
+            RemoteAction.PLAY_PAUSE -> client.sendKey(AndroidTvKey.PLAY_PAUSE)
+            RemoteAction.FAST_FORWARD -> client.sendKey(AndroidTvKey.FAST_FORWARD)
+            RemoteAction.VOLUME_DOWN -> client.sendKey(AndroidTvKey.VOLUME_DOWN)
+            RemoteAction.MUTE -> client.sendKey(AndroidTvKey.MUTE)
+            RemoteAction.VOLUME_UP -> client.sendKey(AndroidTvKey.VOLUME_UP)
+            RemoteAction.NUM_0 -> client.sendKey(AndroidTvKey.NUM_0)
+            RemoteAction.NUM_1 -> client.sendKey(AndroidTvKey.NUM_1)
+            RemoteAction.NUM_2 -> client.sendKey(AndroidTvKey.NUM_2)
+            RemoteAction.NUM_3 -> client.sendKey(AndroidTvKey.NUM_3)
+            RemoteAction.NUM_4 -> client.sendKey(AndroidTvKey.NUM_4)
+            RemoteAction.NUM_5 -> client.sendKey(AndroidTvKey.NUM_5)
+            RemoteAction.NUM_6 -> client.sendKey(AndroidTvKey.NUM_6)
+            RemoteAction.NUM_7 -> client.sendKey(AndroidTvKey.NUM_7)
+            RemoteAction.NUM_8 -> client.sendKey(AndroidTvKey.NUM_8)
+            RemoteAction.NUM_9 -> client.sendKey(AndroidTvKey.NUM_9)
         }
     }
-}
 
-@Composable
-private fun TvButton(label: String, modifier: Modifier, accent: Boolean = false, onClick: () -> Unit) {
-    Surface(
-        modifier = modifier,
-        onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        color = if (accent) Color(0xFFE04444) else Color(0xFF1B1D22)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(label, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+    RemoteAmbientBackground {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            RemoteTopBar(
+                deviceName = device.name,
+                statusText = status,
+                connected = connected,
+                onSelectDevice = onOpenDevicePicker,
+                onOpenSettings = { showSettings = true },
+                onPower = { handleAction(RemoteAction.POWER) }
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            if (!paired) {
+                // Google TV Pairing Card styled to match the new dark theme
+                Spacer(Modifier.weight(0.4f))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(26.dp))
+                        .background(RemoteColors.CardDark)
+                        .border(1.dp, RemoteColors.CardBorder, RoundedCornerShape(26.dp))
+                        .padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PhonelinkSetup,
+                        contentDescription = null,
+                        tint = RemoteColors.GradEnd,
+                        modifier = Modifier.size(38.dp)
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        text = "Pair with ${device.name}",
+                        color = RemoteColors.TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 18.sp
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = if (started) "Enter the six-character code shown on your TV."
+                        else "Pair once to authorize this phone. Your certificate stays in app storage.",
+                        color = RemoteColors.TextMuted,
+                        fontSize = 13.sp
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    if (started) {
+                        OutlinedTextField(
+                            value = code,
+                            onValueChange = { value ->
+                                code = value.uppercase().filter { it in "0123456789ABCDEF" }.take(6)
+                            },
+                            label = { Text("TV pairing code") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = RemoteColors.TextPrimary,
+                                unfocusedTextColor = RemoteColors.TextPrimary,
+                                focusedBorderColor = RemoteColors.GradEnd,
+                                unfocusedBorderColor = RemoteColors.CardBorder,
+                                focusedLabelColor = RemoteColors.GradEnd,
+                                unfocusedLabelColor = RemoteColors.TextMuted
+                            )
+                        )
+                        Spacer(Modifier.height(14.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (!busy && code.length == 6) RemoteColors.AccentGradient
+                                    else androidx.compose.ui.graphics.Brush.linearGradient(
+                                        listOf(RemoteColors.ButtonSurface, RemoteColors.ButtonSurface)
+                                    )
+                                )
+                                .clickable(enabled = !busy && code.length == 6) {
+                                    val session = pairing ?: return@clickable
+                                    busy = true
+                                    scope.launch {
+                                        val result = session.finish(code)
+                                        busy = false
+                                        result.onSuccess {
+                                            paired = true
+                                            prefs.edit().putStringSet("paired_hosts", (hosts + device.host).toSet()).apply()
+                                            status = "Paired • Connecting…"
+                                        }.onFailure { status = it.message ?: "Pairing failed" }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (busy) "Verifying…" else "Verify Pairing Code",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(RemoteColors.AccentGradient)
+                                .clickable(enabled = !busy) {
+                                    busy = true
+                                    val session = AndroidTvPairing(device.host, identity)
+                                    pairing = session
+                                    scope.launch {
+                                        val result = session.begin()
+                                        busy = false
+                                        result.onSuccess {
+                                            started = true
+                                            status = "Enter the code displayed on the TV"
+                                        }.onFailure {
+                                            status = "Pairing could not start: " + (it.message ?: "unknown error")
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (busy) "Starting Pairing…" else "Start Pairing",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.weight(0.6f))
+            } else {
+                AppLauncherRow(
+                    apps = DefaultStreamingApps,
+                    onLaunchApp = { app ->
+                        if (connected) {
+                            remote?.launchApp(app.androidAppLink)
+                        } else {
+                            status = "Not connected • Tap settings to connect"
+                        }
+                    },
+                    onCustomize = { showQuickActions = true }
+                )
+
+                Spacer(Modifier.height(14.dp))
+
+                ModeAndToolBar(
+                    touchpadMode = touchpadMode,
+                    onToggleMode = { touchpadMode = it },
+                    onOpenKeyboard = { showKeyboardInfo = true },
+                    onOpenNumpad = { showNumpad = true },
+                    onOpenQuickActions = { showQuickActions = true },
+                    onOpenSettings = { showSettings = true }
+                )
+
+                Spacer(Modifier.weight(1f))
+
+                if (touchpadMode) {
+                    TouchpadSurface(onAction = ::handleAction)
+                } else {
+                    CircularDPad(onAction = ::handleAction)
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                NavigationPillBar(onAction = ::handleAction)
+
+                Spacer(Modifier.height(12.dp))
+
+                MediaAndVolumeDock(onAction = ::handleAction)
+            }
         }
+    }
+
+    if (showNumpad) {
+        NumpadDialog(
+            onAction = ::handleAction,
+            onDismiss = { showNumpad = false }
+        )
+    }
+
+    if (showSettings) {
+        AlertDialog(
+            onDismissRequest = { showSettings = false },
+            containerColor = RemoteColors.CardDark,
+            titleContentColor = RemoteColors.TextPrimary,
+            title = { Text("Connection & TV", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("${device.name} (${device.type})", color = RemoteColors.TextPrimary, fontWeight = FontWeight.SemiBold)
+                    Text("${device.host}:${device.port}", color = RemoteColors.TextMuted, fontSize = 12.sp)
+                    Text("Status: $status", color = RemoteColors.TextMuted, fontSize = 12.sp)
+                    Spacer(Modifier.height(4.dp))
+                    Button(
+                        onClick = {
+                            showSettings = false
+                            connectTv()
+                        },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = RemoteColors.GradStart)
+                    ) {
+                        Text(if (connected) "Reconnect" else "Connect to TV")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showSettings = false
+                            onOpenDevicePicker()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Switch or Scan TVs", color = RemoteColors.TextPrimary)
+                    }
+                    TextButton(
+                        onClick = {
+                            showSettings = false
+                            onBack()
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Back to TV List", color = RemoteColors.TextMuted)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showSettings = false }) {
+                    Text("Close", color = RemoteColors.GradEnd)
+                }
+            }
+        )
+    }
+
+    if (showQuickActions) {
+        AlertDialog(
+            onDismissRequest = { showQuickActions = false },
+            containerColor = RemoteColors.CardDark,
+            titleContentColor = RemoteColors.TextPrimary,
+            title = { Text("Quick Actions", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { handleAction(RemoteAction.POWER); showQuickActions = false }) {
+                        Text("Toggle Power", color = RemoteColors.TextPrimary)
+                    }
+                    TextButton(onClick = { handleAction(RemoteAction.HOME); showQuickActions = false }) {
+                        Text("Go Home", color = RemoteColors.TextPrimary)
+                    }
+                    TextButton(onClick = { handleAction(RemoteAction.MENU); showQuickActions = false }) {
+                        Text("Open Menu", color = RemoteColors.TextPrimary)
+                    }
+                    TextButton(onClick = { handleAction(RemoteAction.MUTE); showQuickActions = false }) {
+                        Text("Mute / Unmute", color = RemoteColors.TextPrimary)
+                    }
+                    TextButton(onClick = { showQuickActions = false; connectTv() }) {
+                        Text("Reconnect TV", color = RemoteColors.GradEnd)
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQuickActions = false }) {
+                    Text("Close", color = RemoteColors.GradEnd)
+                }
+            }
+        )
+    }
+
+    if (showKeyboardInfo) {
+        AlertDialog(
+            onDismissRequest = { showKeyboardInfo = false },
+            containerColor = RemoteColors.CardDark,
+            titleContentColor = RemoteColors.TextPrimary,
+            title = { Text("Keyboard Input", fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Live keyboard text entry is not yet enabled for this TV protocol. Use the D-Pad or Touchpad to navigate on-screen keyboards.",
+                    color = RemoteColors.TextMuted,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { showKeyboardInfo = false }) {
+                    Text("OK", color = RemoteColors.GradEnd)
+                }
+            }
+        )
     }
 }
