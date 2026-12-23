@@ -19,6 +19,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.launch
 
 @Composable
@@ -76,6 +79,17 @@ fun GoogleTvRemoteScreen(
         }
     }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, device.host, paired) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && paired && !connected && !busy) {
+                connectTv()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     DisposableEffect(device.host) {
         onDispose { pairing?.close(); remote?.close() }
     }
@@ -83,7 +97,11 @@ fun GoogleTvRemoteScreen(
     fun handleAction(action: RemoteAction) {
         val client = remote
         if (client == null || !connected) {
-            status = "Not connected • Tap settings to connect"
+            if (paired && !busy) {
+                connectTv()
+            } else {
+                status = "Not connected • Tap settings to connect"
+            }
             return
         }
         when (action) {
@@ -256,20 +274,6 @@ fun GoogleTvRemoteScreen(
                 }
                 Spacer(Modifier.weight(0.6f))
             } else {
-                AppLauncherRow(
-                    apps = DefaultStreamingApps,
-                    onLaunchApp = { app ->
-                        if (connected) {
-                            remote?.launchApp(app.androidAppLink)
-                        } else {
-                            status = "Not connected • Tap settings to connect"
-                        }
-                    },
-                    onCustomize = { showQuickActions = true }
-                )
-
-                Spacer(Modifier.height(14.dp))
-
                 ModeAndToolBar(
                     touchpadMode = touchpadMode,
                     onToggleMode = { touchpadMode = it },
@@ -278,6 +282,10 @@ fun GoogleTvRemoteScreen(
                     onOpenQuickActions = { showQuickActions = true },
                     onOpenSettings = { showSettings = true }
                 )
+
+                Spacer(Modifier.height(10.dp))
+
+                NavigationPillBar(onAction = ::handleAction)
 
                 Spacer(Modifier.weight(1f))
 
@@ -289,11 +297,23 @@ fun GoogleTvRemoteScreen(
 
                 Spacer(Modifier.weight(1f))
 
-                NavigationPillBar(onAction = ::handleAction)
+                MediaAndVolumeDock(onAction = ::handleAction)
 
                 Spacer(Modifier.height(12.dp))
 
-                MediaAndVolumeDock(onAction = ::handleAction)
+                AppLauncherRow(
+                    apps = DefaultStreamingApps,
+                    onLaunchApp = { app ->
+                        if (connected) {
+                            remote?.launchApp(app.androidAppLink)
+                        } else if (paired && !busy) {
+                            connectTv()
+                        } else {
+                            status = "Not connected • Tap settings to connect"
+                        }
+                    },
+                    onCustomize = { showQuickActions = true }
+                )
             }
         }
     }

@@ -31,6 +31,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -65,21 +68,62 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun UniversalRemoteApp(context: Context) {
+    val prefs = remember { context.getSharedPreferences("tv_tokens", Context.MODE_PRIVATE) }
+    val remotePrefs = remember { context.getSharedPreferences("remote_prefs", Context.MODE_PRIVATE) }
+
+    val initialDevice = remember {
+        val autoOpen = remotePrefs.getBoolean("auto_open", false)
+        val host = remotePrefs.getString("last_host", null)
+        val name = remotePrefs.getString("last_name", null)
+        val type = remotePrefs.getString("last_type", null)
+        val port = remotePrefs.getInt("last_port", 0)
+        if (autoOpen && host != null && name != null && type != null) {
+            FoundDevice(name, type, host, port)
+        } else null
+    }
+
     var scanning by remember { mutableStateOf(false) }
-    var selected by remember { mutableStateOf<FoundDevice?>(null) }
+    var selected by remember { mutableStateOf(initialDevice) }
     var devices by remember { mutableStateOf(listOf<FoundDevice>()) }
     var status by remember { mutableStateOf("Ready to discover TVs on your Wi-Fi network") }
-    var showRemote by remember { mutableStateOf(false) }
+    var showRemote by remember { mutableStateOf(initialDevice != null) }
     var showDevicePicker by remember { mutableStateOf(false) }
     var remoteStatus by remember { mutableStateOf("Not connected") }
     var connected by remember { mutableStateOf(false) }
-    val prefs = remember { context.getSharedPreferences("tv_tokens", Context.MODE_PRIVATE) }
+
     val remoteClient = remember {
         SamsungRemoteClient(
             onStatus = { remoteStatus = it },
             onConnected = { connected = it },
             onToken = { host, token -> prefs.edit().putString(host, token).apply() }
         )
+    }
+
+    fun connectSamsungIfNeeded(device: FoundDevice, force: Boolean = false) {
+        if (!device.type.contains("Samsung", ignoreCase = true)) return
+        if (!force && (connected || remoteClient.isConnecting())) return
+        val savedToken = prefs.getString(device.host, null)
+        remoteStatus = "Connecting…"
+        remoteClient.connect(device.host, savedToken)
+    }
+
+    LaunchedEffect(initialDevice) {
+        if (initialDevice != null && initialDevice.type.contains("Samsung", ignoreCase = true)) {
+            connectSamsungIfNeeded(initialDevice, force = true)
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, showRemote, selected) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && showRemote) {
+                selected?.let { device ->
+                    connectSamsungIfNeeded(device)
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val discoverer = remember {
@@ -111,18 +155,26 @@ fun UniversalRemoteApp(context: Context) {
         selected = device
         showRemote = true
         showDevicePicker = false
-        if (device.type.contains("Samsung", ignoreCase = true)) {
-            val savedToken = prefs.getString(device.host, null)
-            remoteStatus = "Connecting…"
-            remoteClient.connect(device.host, savedToken)
-        }
+        remotePrefs.edit()
+            .putBoolean("auto_open", true)
+            .putString("last_name", device.name)
+            .putString("last_type", device.type)
+            .putString("last_host", device.host)
+            .putInt("last_port", device.port)
+            .apply()
+        connectSamsungIfNeeded(device, force = true)
     }
 
-    BackHandler(enabled = showRemote) {
+    fun exitRemote() {
         remoteClient.disconnect()
+        remotePrefs.edit().putBoolean("auto_open", false).apply()
         showRemote = false
         connected = false
         remoteStatus = "Disconnected"
+    }
+
+    BackHandler(enabled = showRemote) {
+        exitRemote()
     }
 
     MaterialTheme(
@@ -143,7 +195,7 @@ fun UniversalRemoteApp(context: Context) {
                         device = device,
                         onOpenDevicePicker = { showDevicePicker = true },
                         onBack = {
-                            showRemote = false
+                            exitRemote()
                             selected = null
                         }
                     )
@@ -152,11 +204,12 @@ fun UniversalRemoteApp(context: Context) {
                         device = device,
                         status = remoteStatus,
                         connected = connected,
-                        onConnect = {
-                            val savedToken = prefs.getString(device.host, null)
-                            remoteClient.connect(device.host, savedToken)
-                        },
+                        onConnect = { connectSamsungIfNeeded(device, force = true) },
                         onAction = { action ->
+                            if (!connected) {
+                                connectSamsungIfNeeded(device)
+                                return@SamsungRemoteScreen
+                            }
                             val key = when (action) {
                                 RemoteAction.POWER -> "KEY_POWER"
                                 RemoteAction.UP -> "KEY_UP"
@@ -188,13 +241,15 @@ fun UniversalRemoteApp(context: Context) {
                             }
                             remoteClient.sendKey(key)
                         },
-                        onLaunchApp = { app -> remoteClient.launchApp(app.samsungAppId) },
+                        onLaunchApp = { app ->
+                            if (!connected) {
+                                connectSamsungIfNeeded(device)
+                            } else {
+                                remoteClient.launchApp(app.samsungAppId)
+                            }
+                        },
                         onOpenDevicePicker = { showDevicePicker = true },
-                        onBack = {
-                            remoteClient.disconnect()
-                            showRemote = false
-                            connected = false
-                        }
+                        onBack = { exitRemote() }
                     )
                 }
             } else {
@@ -260,14 +315,6 @@ private fun SamsungRemoteScreen(
 
             Spacer(Modifier.height(14.dp))
 
-            AppLauncherRow(
-                apps = DefaultStreamingApps,
-                onLaunchApp = onLaunchApp,
-                onCustomize = { showQuickActions = true }
-            )
-
-            Spacer(Modifier.height(14.dp))
-
             ModeAndToolBar(
                 touchpadMode = touchpadMode,
                 onToggleMode = { touchpadMode = it },
@@ -276,6 +323,10 @@ private fun SamsungRemoteScreen(
                 onOpenQuickActions = { showQuickActions = true },
                 onOpenSettings = { showSettings = true }
             )
+
+            Spacer(Modifier.height(10.dp))
+
+            NavigationPillBar(onAction = onAction)
 
             Spacer(Modifier.weight(1f))
 
@@ -287,11 +338,15 @@ private fun SamsungRemoteScreen(
 
             Spacer(Modifier.weight(1f))
 
-            NavigationPillBar(onAction = onAction)
+            MediaAndVolumeDock(onAction = onAction)
 
             Spacer(Modifier.height(12.dp))
 
-            MediaAndVolumeDock(onAction = onAction)
+            AppLauncherRow(
+                apps = DefaultStreamingApps,
+                onLaunchApp = onLaunchApp,
+                onCustomize = { showQuickActions = true }
+            )
         }
     }
 
@@ -575,6 +630,7 @@ class SamsungRemoteClient(
 ) {
     private var socket: WebSocket? = null
     private var currentHost: String = ""
+    @Volatile private var connecting: Boolean = false
     private val client: OkHttpClient by lazy {
         val trustManager = object : X509TrustManager {
             override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
@@ -589,12 +645,16 @@ class SamsungRemoteClient(
             .hostnameVerifier { _, _ -> true }
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
+            .pingInterval(15, TimeUnit.SECONDS)
             .build()
     }
+
+    fun isConnecting(): Boolean = connecting
 
     fun connect(host: String, token: String?) {
         currentHost = host
         disconnect()
+        connecting = true
         onConnected(false)
         onStatus("Connecting… approve on TV")
         val name = Base64.encodeToString("Universal Remote".toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
@@ -611,6 +671,7 @@ class SamsungRemoteClient(
                     val root = JSONObject(text)
                     when (root.optString("event")) {
                         "ms.channel.connect" -> {
+                            connecting = false
                             val data = root.optJSONObject("data")
                             val newToken = data?.optString("token")?.takeIf { it.isNotBlank() && it != "null" }
                             if (newToken != null) onToken(currentHost, newToken)
@@ -618,15 +679,23 @@ class SamsungRemoteClient(
                             onStatus("Connected")
                         }
                         "ms.channel.unauthorized" -> onStatus("Allow Universal Remote on TV…")
-                        else -> onStatus("Connected")
+                        else -> {
+                            connecting = false
+                            onConnected(true)
+                            onStatus("Connected")
+                        }
                     }
                 }
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                connecting = false
+                socket = null
                 onConnected(false)
                 onStatus("Connection failed: ${t.message ?: "check TV settings"}")
             }
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                connecting = false
+                socket = null
                 onConnected(false)
                 onStatus("Disconnected")
             }
@@ -641,7 +710,10 @@ class SamsungRemoteClient(
                 .put("Option", "false")
                 .put("TypeOfRemote", "SendRemoteKey"))
         val sent = socket?.send(payload.toString()) ?: false
-        if (!sent) onStatus("Not connected • Tap settings to connect")
+        if (!sent) {
+            onConnected(false)
+            onStatus("Not connected • Tap settings to connect")
+        }
     }
 
     fun launchApp(appId: String) {
@@ -653,10 +725,14 @@ class SamsungRemoteClient(
                     .put("appId", appId)
                     .put("action_type", "NATIVE_LAUNCH")))
         val sent = socket?.send(payload.toString()) ?: false
-        if (!sent) onStatus("Not connected • Tap settings to connect")
+        if (!sent) {
+            onConnected(false)
+            onStatus("Not connected • Tap settings to connect")
+        }
     }
 
     fun disconnect() {
+        connecting = false
         socket?.close(1000, "User disconnected")
         socket = null
         onConnected(false)
