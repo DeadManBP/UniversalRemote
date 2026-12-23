@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -219,6 +220,7 @@ fun UniversalRemoteApp(context: Context) {
                             val key = when (action) {
                                 RemoteAction.POWER -> "KEY_POWER"
                                 RemoteAction.INPUT -> "KEY_SOURCE"
+                                RemoteAction.HDMI_CYCLE -> "KEY_HDMI"
                                 RemoteAction.HDMI_1 -> "KEY_HDMI1"
                                 RemoteAction.HDMI_2 -> "KEY_HDMI2"
                                 RemoteAction.HDMI_3 -> "KEY_HDMI3"
@@ -308,6 +310,7 @@ private fun SamsungRemoteScreen(
     var showQuickActions by remember { mutableStateOf(false) }
     var showKeyboardInfo by remember { mutableStateOf(false) }
     var showInputDialog by remember { mutableStateOf(false) }
+    val screenContext = LocalContext.current
 
     RemoteAmbientBackground {
         Column(
@@ -360,13 +363,17 @@ private fun SamsungRemoteScreen(
                 apps = DefaultStreamingApps,
                 onLaunchApp = { app ->
                     if (app.id == "xbox") {
-                        val action = when (xboxHdmiPort) {
-                            2 -> RemoteAction.HDMI_2
-                            3 -> RemoteAction.HDMI_3
-                            4 -> RemoteAction.HDMI_4
-                            else -> RemoteAction.HDMI_1
+                        if (!screenContext.getSharedPreferences("remote_prefs", Context.MODE_PRIVATE).contains("xbox_hdmi_port")) {
+                            showInputDialog = true
+                        } else {
+                            val action = when (xboxHdmiPort) {
+                                2 -> RemoteAction.HDMI_2
+                                3 -> RemoteAction.HDMI_3
+                                4 -> RemoteAction.HDMI_4
+                                else -> RemoteAction.HDMI_1
+                            }
+                            onAction(action)
                         }
-                        onAction(action)
                     } else {
                         onLaunchApp(app)
                     }

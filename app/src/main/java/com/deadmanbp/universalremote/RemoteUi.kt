@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Input
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
@@ -65,7 +66,7 @@ object RemoteColors {
 }
 
 enum class RemoteAction {
-    POWER, INPUT,
+    POWER, INPUT, HDMI_CYCLE,
     HDMI_1, HDMI_2, HDMI_3, HDMI_4,
     UP, DOWN, LEFT, RIGHT, OK,
     BACK, HOME, MENU,
@@ -508,7 +509,7 @@ fun ModeAndToolBar(
             ToolSquareButton(Icons.Rounded.Keyboard, "Keyboard", onOpenKeyboard)
             ToolSquareButton(Icons.Rounded.Dialpad, "Numpad", onOpenNumpad)
             ToolSquareButton(Icons.Rounded.Bolt, "Quick Actions", onOpenQuickActions)
-            ToolSquareButton(Icons.Rounded.Input, "Input / Xbox", onOpenInput)
+            ToolSquareButton(Icons.AutoMirrored.Rounded.Input, "Input / Xbox", onOpenInput)
         }
     }
 }
@@ -549,20 +550,24 @@ private fun ToolSquareButton(
     description: String,
     onClick: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     Box(
         modifier = Modifier
-            .size(42.dp)
+            .size(44.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(RemoteColors.CardDark)
             .border(1.dp, RemoteColors.CardBorder, RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick),
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            },
         contentAlignment = Alignment.Center
     ) {
         Icon(
             imageVector = icon,
             contentDescription = description,
             tint = RemoteColors.TextMuted,
-            modifier = Modifier.size(19.dp)
+            modifier = Modifier.size(20.dp)
         )
     }
 }
@@ -1254,31 +1259,57 @@ fun InputSwitcherDialog(
         titleContentColor = RemoteColors.TextPrimary,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Rounded.Input, contentDescription = null, tint = RemoteColors.GradEnd)
+                Icon(Icons.AutoMirrored.Rounded.Input, contentDescription = null, tint = RemoteColors.GradEnd)
                 Spacer(Modifier.width(10.dp))
                 Text("TV Input & Xbox", fontWeight = FontWeight.Bold, fontSize = 18.sp)
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(RemoteColors.AccentGradient)
-                        .clickable {
-                            onAction(RemoteAction.INPUT)
-                            onDismiss()
-                        },
-                    contentAlignment = Alignment.Center
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = "Open TV Source / Input Menu",
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
-                    )
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(RemoteColors.AccentGradient)
+                            .clickable {
+                                onAction(RemoteAction.INPUT)
+                                onDismiss()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Source Menu",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(RemoteColors.ButtonSurface)
+                            .border(1.dp, RemoteColors.CardBorder, RoundedCornerShape(14.dp))
+                            .clickable {
+                                onAction(RemoteAction.HDMI_CYCLE)
+                                onDismiss()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Cycle HDMI",
+                            color = RemoteColors.TextPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                    }
                 }
 
                 Box(
