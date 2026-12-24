@@ -11,14 +11,17 @@ import android.bluetooth.BluetoothProfile
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import java.util.concurrent.Executors
 
 class BluetoothHidMouse(
-    private val context: Context,
+    context: Context,
     private val onStateChanged: (connectedName: String?, status: String) -> Unit
 ) {
     private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val executor = Executors.newSingleThreadExecutor()
     private val adapter: BluetoothAdapter? by lazy {
         (appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager)?.adapter
@@ -27,6 +30,10 @@ class BluetoothHidMouse(
     private var hidDevice: BluetoothHidDevice? = null
     private var connectedHost: BluetoothDevice? = null
     private var appRegistered = false
+
+    private fun notifyState(name: String?, status: String) {
+        mainHandler.post { onStateChanged(name, status) }
+    }
 
     fun isSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && adapter != null
 
@@ -51,16 +58,16 @@ class BluetoothHidMouse(
     @SuppressLint("MissingPermission")
     fun start() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
-            onStateChanged(null, "Bluetooth HID requires Android 9+")
+            notifyState(null, "Bluetooth HID requires Android 9+")
             return
         }
         val btAdapter = adapter
         if (btAdapter == null || !btAdapter.isEnabled) {
-            onStateChanged(null, "Turn on Bluetooth to use Mouse on Google TV")
+            notifyState(null, "Turn on Bluetooth to use Mouse on Google TV")
             return
         }
         if (!hasPermission()) {
-            onStateChanged(null, "Bluetooth permission required")
+            notifyState(null, "Bluetooth permission required")
             return
         }
         if (hidDevice != null && appRegistered) return
@@ -79,12 +86,12 @@ class BluetoothHidMouse(
                         hidDevice = null
                         connectedHost = null
                         appRegistered = false
-                        onStateChanged(null, "Bluetooth HID disconnected")
+                        notifyState(null, "Bluetooth HID disconnected")
                     }
                 }
             }, BluetoothProfile.HID_DEVICE)
         }.onFailure {
-            onStateChanged(null, "Bluetooth HID unavailable")
+            notifyState(null, "Bluetooth HID unavailable")
         }
     }
 
@@ -106,13 +113,14 @@ class BluetoothHidMouse(
                         if (pluggedDevice != null) {
                             connectedHost = pluggedDevice
                             val name = runCatching { pluggedDevice.name }.getOrNull() ?: "TV"
-                            onStateChanged(name, "Mouse connected to $name")
+                            notifyState(name, "Mouse connected to $name")
+                            sendWakeNudge(hid, pluggedDevice)
                         } else {
-                            onStateChanged(null, "Select your paired TV to connect mouse")
+                            notifyState(null, "Select your paired TV to connect mouse")
                         }
                     } else {
                         connectedHost = null
-                        onStateChanged(null, "Bluetooth mouse unregistered")
+                        notifyState(null, "Bluetooth mouse unregistered")
                     }
                 }
 
@@ -121,21 +129,45 @@ class BluetoothHidMouse(
                         BluetoothProfile.STATE_CONNECTED -> {
                             connectedHost = device
                             val name = runCatching { device?.name }.getOrNull() ?: "TV"
-                            onStateChanged(name, "Mouse connected to $name")
+                            notifyState(name, "Mouse connected to $name")
+                            if (device != null) sendWakeNudge(hid, device)
                         }
                         BluetoothProfile.STATE_CONNECTING -> {
                             val name = runCatching { device?.name }.getOrNull() ?: "TV"
-                            onStateChanged(null, "Connecting mouse to $name…")
+                            notifyState(null, "Connecting mouse to $name…")
                         }
                         BluetoothProfile.STATE_DISCONNECTED -> {
                             if (connectedHost?.address == device?.address) {
                                 connectedHost = null
                             }
-                            onStateChanged(null, "Mouse disconnected")
+                            notifyState(null, "Mouse disconnected")
                         }
                     }
                 }
+
+                override fun onGetReport(device: BluetoothDevice?, type: Byte, id: Byte, bufferSize: Int) {
+                    if (device != null) {
+                        runCatching { hid.replyReport(device, type, id, byteArrayOf(0, 0, 0)) }
+                    }
+                }
+
+                override fun onSetProtocol(device: BluetoothDevice?, protocol: Byte) {
+                    // Accept both Boot and Report protocol modes cleanly.
+                }
             })
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun sendWakeNudge(hid: BluetoothHidDevice, host: BluetoothDevice) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P || !hasPermission()) return
+        executor.execute {
+            runCatching {
+                Thread.sleep(250)
+                hid.sendReport(host, REPORT_ID, byteArrayOf(0, 2, 0))
+                Thread.sleep(20)
+                hid.sendReport(host, REPORT_ID, byteArrayOf(0, (-2).toByte(), 0))
+            }
         }
     }
 
@@ -145,15 +177,15 @@ class BluetoothHidMouse(
         val hid = hidDevice
         if (hid == null || !appRegistered) {
             start()
-            onStateChanged(null, "Initializing Bluetooth mouse… try again")
+            notifyState(null, "Initializing Bluetooth mouse… try again")
             return
         }
         runCatching {
             val name = runCatching { device.name }.getOrNull() ?: "TV"
-            onStateChanged(null, "Connecting mouse to $name…")
+            notifyState(null, "Connecting mouse to $name…")
             hid.connect(device)
         }.onFailure {
-            onStateChanged(null, "Could not connect Bluetooth mouse")
+            notifyState(null, "Could not connect Bluetooth mouse")
         }
     }
 
@@ -163,7 +195,7 @@ class BluetoothHidMouse(
         val host = connectedHost ?: return
         runCatching { hidDevice?.disconnect(host) }
         connectedHost = null
-        onStateChanged(null, "Mouse disconnected")
+        notifyState(null, "Mouse disconnected")
     }
 
     @SuppressLint("MissingPermission")
@@ -175,7 +207,7 @@ class BluetoothHidMouse(
         val clampedY = dy.coerceIn(-127, 127).toByte()
         if (clampedX == 0.toByte() && clampedY == 0.toByte()) return
         runCatching {
-            hid.sendReport(host, REPORT_ID, byteArrayOf(0, clampedX, clampedY, 0))
+            hid.sendReport(host, REPORT_ID, byteArrayOf(0, clampedX, clampedY))
         }
     }
 
@@ -196,9 +228,9 @@ class BluetoothHidMouse(
         val host = connectedHost ?: return
         executor.execute {
             runCatching {
-                hid.sendReport(host, REPORT_ID, byteArrayOf(buttonMask.toByte(), 0, 0, 0))
+                hid.sendReport(host, REPORT_ID, byteArrayOf(buttonMask.toByte(), 0, 0))
                 Thread.sleep(35)
-                hid.sendReport(host, REPORT_ID, byteArrayOf(0, 0, 0, 0))
+                hid.sendReport(host, REPORT_ID, byteArrayOf(0, 0, 0))
             }
         }
     }
@@ -221,14 +253,13 @@ class BluetoothHidMouse(
     }
 
     companion object {
-        private const val REPORT_ID = 1
+        private const val REPORT_ID = 0
 
-        // Standard 3-button + X/Y + Wheel HID Mouse Descriptor (Report ID 1)
+        // Standard 3-byte Boot-compatible HID Mouse Descriptor (Buttons, X, Y) without Report ID
         private val MOUSE_REPORT_DESCRIPTOR = byteArrayOf(
             0x05.toByte(), 0x01.toByte(), // Usage Page (Generic Desktop)
             0x09.toByte(), 0x02.toByte(), // Usage (Mouse)
             0xA1.toByte(), 0x01.toByte(), // Collection (Application)
-            0x85.toByte(), 0x01.toByte(), //   Report ID (1)
             0x09.toByte(), 0x01.toByte(), //   Usage (Pointer)
             0xA1.toByte(), 0x00.toByte(), //   Collection (Physical)
             0x05.toByte(), 0x09.toByte(), //     Usage Page (Buttons)
@@ -245,11 +276,10 @@ class BluetoothHidMouse(
             0x05.toByte(), 0x01.toByte(), //     Usage Page (Generic Desktop)
             0x09.toByte(), 0x30.toByte(), //     Usage (X)
             0x09.toByte(), 0x31.toByte(), //     Usage (Y)
-            0x09.toByte(), 0x38.toByte(), //     Usage (Wheel)
             0x15.toByte(), 0x81.toByte(), //     Logical Minimum (-127)
             0x25.toByte(), 0x7F.toByte(), //     Logical Maximum (127)
             0x75.toByte(), 0x08.toByte(), //     Report Size (8)
-            0x95.toByte(), 0x03.toByte(), //     Report Count (3)
+            0x95.toByte(), 0x02.toByte(), //     Report Count (2)
             0x81.toByte(), 0x06.toByte(), //     Input (Data, Variable, Relative)
             0xC0.toByte(),                //   End Collection
             0xC0.toByte()                 // End Collection
