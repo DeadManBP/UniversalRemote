@@ -1645,7 +1645,7 @@ fun BluetoothMouseDialog(
                     }
 
                     Text(
-                        text = "Select your paired TV (pair once in Bluetooth settings if not listed):",
+                        text = "Select your paired TV. If connected with no cursor, unpair this phone on the TV and pair again while Mouse mode is open.",
                         color = RemoteColors.TextMuted,
                         fontSize = 12.sp
                     )

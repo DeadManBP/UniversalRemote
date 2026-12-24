@@ -206,8 +206,11 @@ class BluetoothHidMouse(
         val clampedX = dx.coerceIn(-127, 127).toByte()
         val clampedY = dy.coerceIn(-127, 127).toByte()
         if (clampedX == 0.toByte() && clampedY == 0.toByte()) return
-        runCatching {
+        val ok = runCatching {
             hid.sendReport(host, REPORT_ID, byteArrayOf(0, clampedX, clampedY))
+        }.getOrDefault(false)
+        if (!ok) {
+            notifyState(runCatching { host.name }.getOrNull() ?: "TV", "TV rejected mouse report — forget & re-pair Bluetooth")
         }
     }
 
@@ -227,10 +230,14 @@ class BluetoothHidMouse(
         val hid = hidDevice ?: return
         val host = connectedHost ?: return
         executor.execute {
-            runCatching {
-                hid.sendReport(host, REPORT_ID, byteArrayOf(buttonMask.toByte(), 0, 0))
+            val ok = runCatching {
+                val down = hid.sendReport(host, REPORT_ID, byteArrayOf(buttonMask.toByte(), 0, 0))
                 Thread.sleep(35)
-                hid.sendReport(host, REPORT_ID, byteArrayOf(0, 0, 0))
+                val up = hid.sendReport(host, REPORT_ID, byteArrayOf(0, 0, 0))
+                down && up
+            }.getOrDefault(false)
+            if (!ok) {
+                notifyState(runCatching { host.name }.getOrNull() ?: "TV", "TV rejected mouse click — forget & re-pair Bluetooth")
             }
         }
     }
