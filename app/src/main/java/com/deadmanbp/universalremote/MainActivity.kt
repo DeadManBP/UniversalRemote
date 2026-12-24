@@ -261,6 +261,16 @@ fun UniversalRemoteApp(context: Context) {
                                 remoteClient.launchApp(app.samsungAppId)
                             }
                         },
+                        onMouseMove = { dx, dy ->
+                            if (connected) remoteClient.sendMouseMove(dx, dy)
+                        },
+                        onMouseClick = { right ->
+                            if (!connected) {
+                                connectSamsungIfNeeded(device)
+                            } else {
+                                remoteClient.sendMouseClick(right)
+                            }
+                        },
                         onOpenDevicePicker = { showDevicePicker = true },
                         onBack = { exitRemote() }
                     )
@@ -301,10 +311,12 @@ private fun SamsungRemoteScreen(
     onConnect: () -> Unit,
     onAction: (RemoteAction) -> Unit,
     onLaunchApp: (StreamingApp) -> Unit,
+    onMouseMove: (Int, Int) -> Unit,
+    onMouseClick: (Boolean) -> Unit,
     onOpenDevicePicker: () -> Unit,
     onBack: () -> Unit
 ) {
-    var touchpadMode by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(NavigationMode.DPAD) }
     var showNumpad by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showQuickActions by remember { mutableStateOf(false) }
@@ -333,8 +345,8 @@ private fun SamsungRemoteScreen(
             Spacer(Modifier.height(14.dp))
 
             ModeAndToolBar(
-                touchpadMode = touchpadMode,
-                onToggleMode = { touchpadMode = it },
+                mode = mode,
+                onSelectMode = { mode = it },
                 onOpenKeyboard = { showKeyboardInfo = true },
                 onOpenNumpad = { showNumpad = true },
                 onOpenQuickActions = { showQuickActions = true },
@@ -347,10 +359,17 @@ private fun SamsungRemoteScreen(
 
             Spacer(Modifier.weight(1f))
 
-            if (touchpadMode) {
-                TouchpadSurface(onAction = onAction)
-            } else {
-                CircularDPad(onAction = onAction)
+            when (mode) {
+                NavigationMode.DPAD -> CircularDPad(onAction = onAction)
+                NavigationMode.TOUCHPAD -> TouchpadSurface(onAction = onAction)
+                NavigationMode.MOUSE -> VirtualMouseSurface(
+                    statusLabel = if (connected) "Wi-Fi Mouse • Drag to move, tap to click" else "Not connected • Tap to connect",
+                    statusActionNeeded = !connected,
+                    onStatusClick = if (!connected) onConnect else null,
+                    onMove = onMouseMove,
+                    onLeftClick = { onMouseClick(false) },
+                    onRightClick = { onMouseClick(true) }
+                )
             }
 
             Spacer(Modifier.weight(1f))
@@ -766,6 +785,30 @@ class SamsungRemoteClient(
                 .put("data", JSONObject()
                     .put("appId", appId)
                     .put("action_type", "NATIVE_LAUNCH")))
+        val sent = socket?.send(payload.toString()) ?: false
+        if (!sent) {
+            onConnected(false)
+            onStatus("Not connected • Tap settings to connect")
+        }
+    }
+
+    fun sendMouseMove(dx: Int, dy: Int) {
+        val payload = JSONObject().put("method", "ms.remote.control")
+            .put("params", JSONObject()
+                .put("Cmd", "Move")
+                .put("Position", JSONObject()
+                    .put("x", dx)
+                    .put("y", dy)
+                    .put("Time", System.currentTimeMillis().toString()))
+                .put("TypeOfRemote", "ProcessMouseDevice"))
+        socket?.send(payload.toString())
+    }
+
+    fun sendMouseClick(right: Boolean = false) {
+        val payload = JSONObject().put("method", "ms.remote.control")
+            .put("params", JSONObject()
+                .put("Cmd", if (right) "RightClick" else "LeftClick")
+                .put("TypeOfRemote", "ProcessMouseDevice"))
         val sent = socket?.send(payload.toString()) ?: false
         if (!sent) {
             onConnected(false)

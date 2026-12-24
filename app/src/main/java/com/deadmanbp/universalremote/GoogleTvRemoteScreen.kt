@@ -1,6 +1,13 @@
 package com.deadmanbp.universalremote
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -40,14 +47,46 @@ fun GoogleTvRemoteScreen(
     var status by remember { mutableStateOf(if (paired) "Paired • Tap to connect" else "Not paired") }
     var busy by remember { mutableStateOf(false) }
     var connected by remember { mutableStateOf(false) }
-    var touchpadMode by remember { mutableStateOf(false) }
+    var mode by remember { mutableStateOf(NavigationMode.DPAD) }
     var showNumpad by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var showQuickActions by remember { mutableStateOf(false) }
     var showKeyboardInfo by remember { mutableStateOf(false) }
     var showInputDialog by remember { mutableStateOf(false) }
+    var showBluetoothMouseDialog by remember { mutableStateOf(false) }
+    var btMouseConnectedName by remember { mutableStateOf<String?>(null) }
+    var btMouseStatus by remember { mutableStateOf("Tap to connect Bluetooth mouse") }
     val remotePrefs = remember { context.getSharedPreferences("remote_prefs", Context.MODE_PRIVATE) }
     var xboxHdmiPort by remember { mutableIntStateOf(remotePrefs.getInt("xbox_hdmi_port", 1)) }
+
+    val bluetoothMouse = remember {
+        BluetoothHidMouse(context) { name, msg ->
+            btMouseConnectedName = name
+            btMouseStatus = msg
+        }
+    }
+
+    val btPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            bluetoothMouse.start()
+        } else {
+            btMouseStatus = "Bluetooth permission denied"
+        }
+    }
+
+    LaunchedEffect(mode) {
+        if (mode == NavigationMode.MOUSE) {
+            if (bluetoothMouse.hasPermission() && bluetoothMouse.isBluetoothEnabled()) {
+                bluetoothMouse.start()
+            } else if (!bluetoothMouse.hasPermission() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                btMouseStatus = "Tap to grant Bluetooth permission"
+            } else if (!bluetoothMouse.isBluetoothEnabled()) {
+                btMouseStatus = "Tap to turn on Bluetooth"
+            }
+        }
+    }
 
     val identity = remember { AndroidTvIdentity.load(context) }
     var pairing by remember { mutableStateOf<AndroidTvPairing?>(null) }
@@ -94,7 +133,11 @@ fun GoogleTvRemoteScreen(
     }
 
     DisposableEffect(device.host) {
-        onDispose { pairing?.close(); remote?.close() }
+        onDispose {
+            pairing?.close()
+            remote?.close()
+            bluetoothMouse.close()
+        }
     }
 
     fun handleAction(action: RemoteAction) {
@@ -284,8 +327,8 @@ fun GoogleTvRemoteScreen(
                 Spacer(Modifier.weight(0.6f))
             } else {
                 ModeAndToolBar(
-                    touchpadMode = touchpadMode,
-                    onToggleMode = { touchpadMode = it },
+                    mode = mode,
+                    onSelectMode = { mode = it },
                     onOpenKeyboard = { showKeyboardInfo = true },
                     onOpenNumpad = { showNumpad = true },
                     onOpenQuickActions = { showQuickActions = true },
@@ -298,10 +341,29 @@ fun GoogleTvRemoteScreen(
 
                 Spacer(Modifier.weight(1f))
 
-                if (touchpadMode) {
-                    TouchpadSurface(onAction = ::handleAction)
-                } else {
-                    CircularDPad(onAction = ::handleAction)
+                when (mode) {
+                    NavigationMode.DPAD -> CircularDPad(onAction = ::handleAction)
+                    NavigationMode.TOUCHPAD -> TouchpadSurface(onAction = ::handleAction)
+                    NavigationMode.MOUSE -> VirtualMouseSurface(
+                        statusLabel = btMouseStatus,
+                        statusActionNeeded = btMouseConnectedName == null,
+                        onStatusClick = { showBluetoothMouseDialog = true },
+                        onMove = { dx, dy -> bluetoothMouse.move(dx, dy) },
+                        onLeftClick = {
+                            if (btMouseConnectedName == null) {
+                                showBluetoothMouseDialog = true
+                            } else {
+                                bluetoothMouse.clickLeft()
+                            }
+                        },
+                        onRightClick = {
+                            if (btMouseConnectedName == null) {
+                                showBluetoothMouseDialog = true
+                            } else {
+                                bluetoothMouse.clickRight()
+                            }
+                        }
+                    )
                 }
 
                 Spacer(Modifier.weight(1f))
@@ -337,6 +399,32 @@ fun GoogleTvRemoteScreen(
                 )
             }
         }
+    }
+
+    if (showBluetoothMouseDialog) {
+        @SuppressLint("MissingPermission")
+        val bonded = bluetoothMouse.bondedDevices().map { dev ->
+            val label = runCatching { dev.name }.getOrNull()?.takeIf { it.isNotBlank() } ?: dev.address
+            label to dev
+        }
+        BluetoothMouseDialog(
+            hasPermission = bluetoothMouse.hasPermission(),
+            bluetoothEnabled = bluetoothMouse.isBluetoothEnabled(),
+            connectedDeviceName = btMouseConnectedName,
+            statusText = btMouseStatus,
+            bondedDevices = bonded,
+            onRequestPermission = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    btPermissionLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                }
+            },
+            onOpenBluetoothSettings = {
+                context.startActivity(Intent(Settings.ACTION_BLUETOOTH_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            },
+            onConnectDevice = { btDevice -> bluetoothMouse.connect(btDevice) },
+            onDisconnect = { bluetoothMouse.disconnect() },
+            onDismiss = { showBluetoothMouseDialog = false }
+        )
     }
 
     if (showInputDialog) {

@@ -466,10 +466,12 @@ private fun AppTile(app: StreamingApp, onClick: () -> Unit) {
     }
 }
 
+enum class NavigationMode { DPAD, TOUCHPAD, MOUSE }
+
 @Composable
 fun ModeAndToolBar(
-    touchpadMode: Boolean,
-    onToggleMode: (Boolean) -> Unit,
+    mode: NavigationMode,
+    onSelectMode: (NavigationMode) -> Unit,
     onOpenKeyboard: () -> Unit,
     onOpenNumpad: () -> Unit,
     onOpenQuickActions: () -> Unit,
@@ -480,7 +482,7 @@ fun ModeAndToolBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // D-pad / Touchpad segmented pill
+        // D-pad / Touchpad / Mouse segmented pill
         Row(
             modifier = Modifier
                 .height(42.dp)
@@ -491,21 +493,28 @@ fun ModeAndToolBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             ModeSegment(
-                selected = !touchpadMode,
+                selected = mode == NavigationMode.DPAD,
                 icon = Icons.Rounded.ControlCamera,
                 description = "D-Pad mode",
-                onClick = { onToggleMode(false) }
+                onClick = { onSelectMode(NavigationMode.DPAD) }
             )
             Spacer(Modifier.width(2.dp))
             ModeSegment(
-                selected = touchpadMode,
+                selected = mode == NavigationMode.TOUCHPAD,
                 icon = Icons.Rounded.TouchApp,
                 description = "Touchpad mode",
-                onClick = { onToggleMode(true) }
+                onClick = { onSelectMode(NavigationMode.TOUCHPAD) }
+            )
+            Spacer(Modifier.width(2.dp))
+            ModeSegment(
+                selected = mode == NavigationMode.MOUSE,
+                icon = Icons.Rounded.Mouse,
+                description = "Virtual mouse mode",
+                onClick = { onSelectMode(NavigationMode.MOUSE) }
             )
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             ToolSquareButton(Icons.Rounded.Keyboard, "Keyboard", onOpenKeyboard)
             ToolSquareButton(Icons.Rounded.Dialpad, "Numpad", onOpenNumpad)
             ToolSquareButton(Icons.Rounded.Bolt, "Quick Actions", onOpenQuickActions)
@@ -528,7 +537,7 @@ private fun ModeSegment(
     }
     Box(
         modifier = Modifier
-            .width(42.dp)
+            .width(36.dp)
             .fillMaxHeight()
             .clip(RoundedCornerShape(11.dp))
             .then(bgModifier)
@@ -539,7 +548,7 @@ private fun ModeSegment(
             imageVector = icon,
             contentDescription = description,
             tint = if (selected) Color.White else RemoteColors.TextMuted,
-            modifier = Modifier.size(19.dp)
+            modifier = Modifier.size(18.dp)
         )
     }
 }
@@ -553,7 +562,7 @@ private fun ToolSquareButton(
     val haptic = LocalHapticFeedback.current
     Box(
         modifier = Modifier
-            .size(44.dp)
+            .size(42.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(RemoteColors.CardDark)
             .border(1.dp, RemoteColors.CardBorder, RoundedCornerShape(12.dp))
@@ -567,7 +576,7 @@ private fun ToolSquareButton(
             imageVector = icon,
             contentDescription = description,
             tint = RemoteColors.TextMuted,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(19.dp)
         )
     }
 }
@@ -1410,6 +1419,270 @@ fun InputSwitcherDialog(
                                 fontSize = 13.sp
                             )
                         }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = RemoteColors.GradEnd)
+            }
+        }
+    )
+}
+
+@Composable
+fun VirtualMouseSurface(
+    statusLabel: String,
+    statusActionNeeded: Boolean = false,
+    onStatusClick: (() -> Unit)? = null,
+    onMove: (dx: Int, dy: Int) -> Unit,
+    onLeftClick: () -> Unit,
+    onRightClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(258.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(Color(0xFF212330), Color(0xFF13141C)),
+                    radius = 520f
+                )
+            )
+            .border(1.dp, RemoteColors.CardBorder, RoundedCornerShape(28.dp))
+    ) {
+        // Trackpad area
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onTap = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLeftClick()
+                        }
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures { change, dragAmount ->
+                        change.consume()
+                        val dx = (dragAmount.x * 1.15f).toInt()
+                        val dy = (dragAmount.y * 1.15f).toInt()
+                        if (dx != 0 || dy != 0) {
+                            onMove(dx, dy)
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    imageVector = Icons.Rounded.Mouse,
+                    contentDescription = null,
+                    tint = RemoteColors.TextMuted.copy(alpha = 0.55f),
+                    modifier = Modifier.size(32.dp)
+                )
+                Spacer(Modifier.height(8.dp))
+                if (onStatusClick != null) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (statusActionNeeded) RemoteColors.GradStart.copy(alpha = 0.28f)
+                                else RemoteColors.ButtonSurface
+                            )
+                            .border(
+                                1.dp,
+                                if (statusActionNeeded) RemoteColors.GradEnd else RemoteColors.CardBorder,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable(onClick = onStatusClick)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = statusLabel,
+                            color = if (statusActionNeeded) Color.White else RemoteColors.TextMuted,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    }
+                } else {
+                    Text(
+                        text = statusLabel,
+                        color = RemoteColors.TextMuted,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+
+        HorizontalDivider(color = RemoteColors.CardBorder.copy(alpha = 0.7f), thickness = 1.dp)
+
+        // Left / Right mouse buttons
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onLeftClick()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Left Click",
+                    color = RemoteColors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .width(1.dp)
+                    .height(22.dp)
+                    .background(RemoteColors.CardBorder)
+            )
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onRightClick()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Right Click",
+                    color = RemoteColors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun BluetoothMouseDialog(
+    hasPermission: Boolean,
+    bluetoothEnabled: Boolean,
+    connectedDeviceName: String?,
+    statusText: String,
+    bondedDevices: List<Pair<String, android.bluetooth.BluetoothDevice>>,
+    onRequestPermission: () -> Unit,
+    onOpenBluetoothSettings: () -> Unit,
+    onConnectDevice: (android.bluetooth.BluetoothDevice) -> Unit,
+    onDisconnect: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = RemoteColors.CardDark,
+        titleContentColor = RemoteColors.TextPrimary,
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Rounded.Mouse, contentDescription = null, tint = RemoteColors.GradEnd)
+                Spacer(Modifier.width(10.dp))
+                Text("Bluetooth Virtual Mouse", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(statusText, color = RemoteColors.TextMuted, fontSize = 12.sp)
+
+                if (!hasPermission) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(RemoteColors.AccentGradient)
+                            .clickable(onClick = onRequestPermission),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Grant Bluetooth Permission", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                } else if (!bluetoothEnabled) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(RemoteColors.AccentGradient)
+                            .clickable(onClick = onOpenBluetoothSettings),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Turn On Bluetooth", color = Color.White, fontWeight = FontWeight.Bold)
+                    }
+                } else {
+                    if (connectedDeviceName != null) {
+                        OutlinedButton(
+                            onClick = onDisconnect,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Disconnect ($connectedDeviceName)", color = RemoteColors.TextPrimary)
+                        }
+                    }
+
+                    Text(
+                        text = "Select your paired TV (pair once in Bluetooth settings if not listed):",
+                        color = RemoteColors.TextMuted,
+                        fontSize = 12.sp
+                    )
+
+                    if (bondedDevices.isEmpty()) {
+                        Text(
+                            text = "No paired Bluetooth devices found.",
+                            color = RemoteColors.TextMuted,
+                            fontSize = 12.sp
+                        )
+                    } else {
+                        bondedDevices.forEach { (name, device) ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(RemoteColors.ButtonSurface)
+                                    .border(1.dp, RemoteColors.CardBorder, RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        onConnectDevice(device)
+                                        onDismiss()
+                                    }
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Tv, contentDescription = null, tint = RemoteColors.GradEnd, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(10.dp))
+                                Text(name, color = RemoteColors.TextPrimary, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+
+                    TextButton(
+                        onClick = onOpenBluetoothSettings,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Open Bluetooth Settings", color = RemoteColors.GradEnd)
                     }
                 }
             }
