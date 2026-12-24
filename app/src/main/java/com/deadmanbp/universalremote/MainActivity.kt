@@ -1,6 +1,8 @@
 package com.deadmanbp.universalremote
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Bundle
@@ -53,6 +55,7 @@ import java.util.Collections
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.TrustManager
 import javax.net.ssl.X509TrustManager
@@ -612,7 +615,38 @@ private fun DiscoveryHomeScreen(
                 }
             }
 
-            Spacer(Modifier.height(22.dp))
+            Spacer(Modifier.height(10.dp))
+
+            var showAddByIp by remember { mutableStateOf(false) }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(RemoteColors.CardDark)
+                    .border(1.dp, RemoteColors.CardBorder, RoundedCornerShape(14.dp))
+                    .clickable { showAddByIp = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "ADD TV BY IP",
+                    color = RemoteColors.TextPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp,
+                    letterSpacing = 0.8.sp
+                )
+            }
+            if (showAddByIp) {
+                AddTvByIpDialog(
+                    onAdd = { device ->
+                        showAddByIp = false
+                        onSelectDevice(device)
+                    },
+                    onDismiss = { showAddByIp = false }
+                )
+            }
+
+            Spacer(Modifier.height(18.dp))
 
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("DISCOVERED DEVICES", color = RemoteColors.TextMuted, fontSize = 11.sp, letterSpacing = 1.5.sp)
@@ -878,84 +912,154 @@ class TvDiscovery(context: Context, private val onDevice: (FoundDevice) -> Unit)
     }
 
     private fun scanSamsungSubnet() {
-        val subnet = findWifiSubnet() ?: return
-        val (network, prefix, ownAddress) = subnet
-        val hostCount = 1 shl (32 - prefix)
-        val executor = Executors.newFixedThreadPool(32)
-        for (host in 1 until hostCount - 1) {
-            val addressInt = network or host
-            if (addressInt == ownAddress) continue
-            val address = intToAddress(addressInt)
-            executor.submit {
-                probeSamsungApi(address)
+        val executor = Executors.newFixedThreadPool(48)
+        val probed = HashSet<String>()
+
+        // Probe previously paired/selected hosts first in case they sit on a larger subnet.
+        val tokenHosts = appContext.getSharedPreferences("tv_tokens", Context.MODE_PRIVATE).all.keys
+        val lastHost = appContext.getSharedPreferences("remote_prefs", Context.MODE_PRIVATE)
+            .getString("last_host", null)
+        (tokenHosts + listOfNotNull(lastHost))
+            .filter { it.isNotBlank() && it.count { c -> c == '.' } == 3 }
+            .forEach { host ->
+                if (probed.add(host)) {
+                    executor.submit { probeSamsungApi(host) }
+                }
+            }
+
+        for ((network, prefix, ownAddress) in findWifiSubnets()) {
+            val hostCount = 1 shl (32 - prefix)
+            for (host in 1 until hostCount - 1) {
+                val addressInt = network or host
+                if (addressInt == ownAddress) continue
+                val address = intToAddress(addressInt)
+                if (probed.add(address)) {
+                    executor.submit { probeSamsungApi(address) }
+                }
             }
         }
         executor.shutdown()
-        runCatching { executor.awaitTermination(10, TimeUnit.SECONDS) }
+        runCatching { executor.awaitTermination(11, TimeUnit.SECONDS) }
         executor.shutdownNow()
     }
 
-    private fun findWifiSubnet(): Triple<Int, Int, Int>? {
-        val interfaces = runCatching { Collections.list(NetworkInterface.getNetworkInterfaces()) }.getOrNull()
-            ?: return null
+    private fun findWifiSubnets(): List<Triple<Int, Int, Int>> {
+        val results = mutableListOf<Triple<Int, Int, Int>>()
+        val seenNetworks = HashSet<Int>()
+
+        fun addIpv4(ipv4: Inet4Address, prefixLength: Int) {
+            if (ipv4.isLoopbackAddress || ipv4.isLinkLocalAddress) return
+            val prefix = prefixLength.coerceIn(24, 30)
+            val bytes = ipv4.address
+            val own = ((bytes[0].toInt() and 255) shl 24) or
+                ((bytes[1].toInt() and 255) shl 16) or
+                ((bytes[2].toInt() and 255) shl 8) or
+                (bytes[3].toInt() and 255)
+            val mask = -1 shl (32 - prefix)
+            val network = own and mask
+            if (seenNetworks.add(network)) {
+                results.add(Triple(network, prefix, own))
+            }
+        }
+
+        // 1. Prefer the active Wi-Fi network from ConnectivityManager.
+        runCatching {
+            val cm = appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            @Suppress("DEPRECATION")
+            val networks = cm?.allNetworks ?: emptyArray()
+            for (net in networks) {
+                val caps = cm?.getNetworkCapabilities(net) ?: continue
+                if (!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)) continue
+                val props = cm.getLinkProperties(net) ?: continue
+                for (linkAddr in props.linkAddresses) {
+                    val ipv4 = linkAddr.address as? Inet4Address ?: continue
+                    addIpv4(ipv4, linkAddr.prefixLength)
+                }
+            }
+        }
+
+        // 2. Fallback to NetworkInterface enumeration (wlan/wifi first).
+        val interfaces = runCatching { Collections.list(NetworkInterface.getNetworkInterfaces()) }.getOrNull().orEmpty()
         val active = interfaces.filter { iface ->
             runCatching { iface.isUp && !iface.isLoopback }.getOrDefault(false)
         }.sortedBy { iface ->
-            if (iface.name.startsWith("wlan", ignoreCase = true) ||
-                iface.name.startsWith("wifi", ignoreCase = true)) 0 else 1
+            when {
+                iface.name.startsWith("wlan", ignoreCase = true) ||
+                    iface.name.startsWith("wifi", ignoreCase = true) -> 0
+                iface.name.startsWith("eth", ignoreCase = true) -> 1
+                else -> 2
+            }
         }
 
         for (iface in active) {
+            if (iface.name.startsWith("rmnet", ignoreCase = true) ||
+                iface.name.startsWith("tun", ignoreCase = true) ||
+                iface.name.startsWith("ppp", ignoreCase = true)) continue
             for (entry in iface.interfaceAddresses) {
                 val ipv4 = entry.address as? Inet4Address ?: continue
-                val prefix = entry.networkPrefixLength.toInt().coerceAtLeast(24)
-                if (prefix !in 24..30) continue
-                val bytes = ipv4.address
-                val own = ((bytes[0].toInt() and 255) shl 24) or
-                    ((bytes[1].toInt() and 255) shl 16) or
-                    ((bytes[2].toInt() and 255) shl 8) or
-                    (bytes[3].toInt() and 255)
-                val mask = -1 shl (32 - prefix)
-                return Triple(own and mask, prefix, own)
+                addIpv4(ipv4, entry.networkPrefixLength.toInt())
             }
         }
-        return null
+        return results
     }
 
     private fun intToAddress(value: Int): String =
         "${(value ushr 24) and 255}.${(value ushr 16) and 255}.${(value ushr 8) and 255}.${value and 255}"
 
+    private val trustAllSsl by lazy {
+        val trustManager = object : X509TrustManager {
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {}
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {}
+        }
+        SSLContext.getInstance("TLS").apply {
+            init(null, arrayOf<TrustManager>(trustManager), SecureRandom())
+        }.socketFactory
+    }
+
     private fun probeSamsungApi(host: String) {
+        if (probeSamsungPort(host, 8001, https = false)) return
+        probeSamsungPort(host, 8002, https = true)
+    }
+
+    private fun probeSamsungPort(host: String, port: Int, https: Boolean): Boolean {
         val open = runCatching {
             Socket().use { socket ->
-                socket.connect(InetSocketAddress(host, 8001), 350)
+                socket.connect(InetSocketAddress(host, port), 600)
             }
             true
         }.getOrDefault(false)
-        if (!open) return
+        if (!open) return false
 
+        val scheme = if (https) "https" else "http"
         val connection = runCatching {
-            (URL("http://$host:8001/api/v2/").openConnection() as HttpURLConnection).apply {
+            (URL("$scheme://$host:$port/api/v2/").openConnection() as HttpURLConnection).apply {
+                if (this is HttpsURLConnection) {
+                    sslSocketFactory = trustAllSsl
+                    setHostnameVerifier { _, _ -> true }
+                }
                 requestMethod = "GET"
-                connectTimeout = 700
-                readTimeout = 700
+                connectTimeout = 900
+                readTimeout = 1200
                 useCaches = false
             }
-        }.getOrNull() ?: return
+        }.getOrNull() ?: return false
 
-        try {
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) return
+        return try {
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) return false
             val body = connection.inputStream.bufferedReader().use { it.readText() }
             val root = JSONObject(body)
-            val device = root.optJSONObject("device") ?: return
+            val device = root.optJSONObject("device") ?: return false
             val name = device.optString("name").takeIf { it.isNotBlank() }
                 ?: device.optString("model").takeIf { it.isNotBlank() }
                 ?: "Samsung Smart TV"
             mainHandler.post {
-                onDevice(FoundDevice(name, "Samsung Tizen", host, 8001))
+                onDevice(FoundDevice(name, "Samsung Tizen", host, port))
             }
+            true
         } catch (_: Exception) {
-            // An open port alone is not enough to label a device as a Samsung TV.
+            false
         } finally {
             connection.disconnect()
         }
