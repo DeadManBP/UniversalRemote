@@ -1241,8 +1241,121 @@ fun DevicePickerDialog(
             }
         },
         confirmButton = {
+            Row {
+                var showAddIp by remember { mutableStateOf(false) }
+                TextButton(onClick = { showAddIp = true }) {
+                    Text("Add by IP", color = RemoteColors.TextPrimary)
+                }
+                TextButton(onClick = onDismiss) {
+                    Text("Done", color = RemoteColors.GradEnd)
+                }
+                if (showAddIp) {
+                    AddTvByIpDialog(
+                        onAdd = { device ->
+                            showAddIp = false
+                            onSelect(device)
+                        },
+                        onDismiss = { showAddIp = false }
+                    )
+                }
+            }
+        }
+    )
+}
+
+@Composable
+fun AddTvByIpDialog(
+    onAdd: (FoundDevice) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var ip by remember { mutableStateOf("192.168.2.23") }
+    var name by remember { mutableStateOf("") }
+    var isSamsung by remember { mutableStateOf(true) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = RemoteColors.CardDark,
+        titleContentColor = RemoteColors.TextPrimary,
+        title = { Text("Add TV by IP", fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = ip,
+                    onValueChange = { ip = it.trim() },
+                    label = { Text("TV IP Address") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = RemoteColors.TextPrimary,
+                        unfocusedTextColor = RemoteColors.TextPrimary,
+                        focusedBorderColor = RemoteColors.GradEnd,
+                        unfocusedBorderColor = RemoteColors.CardBorder,
+                        focusedLabelColor = RemoteColors.GradEnd,
+                        unfocusedLabelColor = RemoteColors.TextMuted
+                    )
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Name (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = RemoteColors.TextPrimary,
+                        unfocusedTextColor = RemoteColors.TextPrimary,
+                        focusedBorderColor = RemoteColors.GradEnd,
+                        unfocusedBorderColor = RemoteColors.CardBorder,
+                        focusedLabelColor = RemoteColors.GradEnd,
+                        unfocusedLabelColor = RemoteColors.TextMuted
+                    )
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (isSamsung) RemoteColors.GradStart else RemoteColors.ButtonSurface)
+                            .border(1.dp, RemoteColors.CardBorder, RoundedCornerShape(12.dp))
+                            .clickable { isSamsung = true },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Samsung TV", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (!isSamsung) RemoteColors.GradStart else RemoteColors.ButtonSurface)
+                            .border(1.dp, RemoteColors.CardBorder, RoundedCornerShape(12.dp))
+                            .clickable { isSamsung = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Google TV", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = ip.isNotBlank(),
+                onClick = {
+                    val label = name.trim().ifBlank { if (isSamsung) "Samsung TV" else "Google TV" }
+                    val type = if (isSamsung) "Samsung Tizen" else "Google TV"
+                    val port = if (isSamsung) 8002 else 6466
+                    onAdd(FoundDevice(label, type, ip.trim(), port))
+                }
+            ) {
+                Text("Connect", color = RemoteColors.GradEnd, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Done", color = RemoteColors.GradEnd)
+                Text("Cancel", color = RemoteColors.TextMuted)
             }
         }
     )
