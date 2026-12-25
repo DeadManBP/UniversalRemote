@@ -382,24 +382,8 @@ private fun SamsungRemoteScreen(
             Spacer(Modifier.height(12.dp))
 
             AppLauncherRow(
-                apps = DefaultStreamingApps,
-                onLaunchApp = { app ->
-                    if (app.id == "xbox") {
-                        if (!screenContext.getSharedPreferences("remote_prefs", Context.MODE_PRIVATE).contains("xbox_hdmi_port")) {
-                            showInputDialog = true
-                        } else {
-                            val action = when (xboxHdmiPort) {
-                                2 -> RemoteAction.HDMI_2
-                                3 -> RemoteAction.HDMI_3
-                                4 -> RemoteAction.HDMI_4
-                                else -> RemoteAction.HDMI_1
-                            }
-                            onAction(action)
-                        }
-                    } else {
-                        onLaunchApp(app)
-                    }
-                },
+                apps = SamsungStreamingApps,
+                onLaunchApp = onLaunchApp,
                 onCustomize = { showInputDialog = true }
             )
         }
