@@ -94,7 +94,13 @@ val DefaultStreamingApps = listOf(
 )
 
 val SamsungStreamingApps = listOf(
-    StreamingApp("tvplus", "Samsung TV Plus", "3201710015037", "", listOf("3202405035480")),
+    StreamingApp(
+        "tvplus",
+        "Samsung TV Plus",
+        "3202405035480",
+        "",
+        listOf("com.samsung.tv.tvplus", "com.samsung.tv.tvPlusDeeplinker", "HEPsqFNie0.tvplusstandalone")
+    ),
     StreamingApp("pluto", "Pluto TV", "3201808016802", ""),
     StreamingApp("tubi", "Tubi", "3201504001965", ""),
     StreamingApp("netflix", "Netflix", "3201907018807", "https://www.netflix.com", listOf("11101200001")),
