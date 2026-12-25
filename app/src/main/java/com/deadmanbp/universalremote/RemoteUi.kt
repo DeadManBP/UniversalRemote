@@ -94,13 +94,7 @@ val DefaultStreamingApps = listOf(
 )
 
 val SamsungStreamingApps = listOf(
-    StreamingApp(
-        "tvplus",
-        "Samsung TV Plus",
-        "3202405035480",
-        "",
-        listOf("com.samsung.tv.tvplus", "com.samsung.tv.tvPlusDeeplinker", "HEPsqFNie0.tvplusstandalone")
-    ),
+    StreamingApp("plex", "Plex", "3201512006963", "https://app.plex.tv"),
     StreamingApp("pluto", "Pluto TV", "3201808016802", ""),
     StreamingApp("tubi", "Tubi", "3201504001965", ""),
     StreamingApp("netflix", "Netflix", "3201907018807", "https://www.netflix.com", listOf("11101200001")),
@@ -438,33 +432,26 @@ private fun AppTile(app: StreamingApp, onClick: () -> Unit) {
                     }
                 }
             }
-            "tvplus" -> {
+            "plex" -> {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.linearGradient(
-                                listOf(Color(0xFF1428A0), Color(0xFF6B38FB))
-                            ),
-                            shape
-                        ),
+                        .background(Color(0xFF14151A), shape)
+                        .border(1.dp, Color(0xFFE5A00D).copy(alpha = 0.5f), shape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "TV+",
+                            text = "plex",
                             color = Color.White,
                             fontWeight = FontWeight.Black,
-                            fontSize = 15.sp,
-                            lineHeight = 15.sp
+                            fontSize = 14.sp
                         )
                         Text(
-                            text = "SAMSUNG",
-                            color = Color.White.copy(alpha = 0.85f),
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 6.5.sp,
-                            letterSpacing = 0.5.sp,
-                            lineHeight = 7.sp
+                            text = ">",
+                            color = Color(0xFFE5A00D),
+                            fontWeight = FontWeight.Black,
+                            fontSize = 16.sp
                         )
                     }
                 }
