@@ -80,7 +80,8 @@ data class StreamingApp(
     val id: String,
     val name: String,
     val samsungAppId: String,
-    val androidAppLink: String
+    val androidAppLink: String,
+    val fallbackSamsungIds: List<String> = emptyList()
 )
 
 val DefaultStreamingApps = listOf(
@@ -93,11 +94,11 @@ val DefaultStreamingApps = listOf(
 )
 
 val SamsungStreamingApps = listOf(
-    StreamingApp("tvplus", "Samsung TV Plus", "3202405035480", ""),
+    StreamingApp("tvplus", "Samsung TV Plus", "3201710015037", "", listOf("3202405035480")),
     StreamingApp("pluto", "Pluto TV", "3201808016802", ""),
     StreamingApp("tubi", "Tubi", "3201504001965", ""),
-    StreamingApp("netflix", "Netflix", "3201907018807", "https://www.netflix.com"),
-    StreamingApp("prime", "Prime Video", "3201910019365", "https://app.primevideo.com"),
+    StreamingApp("netflix", "Netflix", "3201907018807", "https://www.netflix.com", listOf("11101200001")),
+    StreamingApp("prime", "Prime Video", "3201910019365", "https://app.primevideo.com", listOf("3201512006785")),
     StreamingApp("disney", "Disney+", "3201901017640", "https://www.disneyplus.com")
 )
 
