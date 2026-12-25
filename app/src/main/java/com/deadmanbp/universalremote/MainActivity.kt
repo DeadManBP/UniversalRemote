@@ -261,7 +261,10 @@ fun UniversalRemoteApp(context: Context) {
                             if (!connected) {
                                 connectSamsungIfNeeded(device)
                             } else {
-                                remoteClient.launchApp(app.samsungAppId)
+                                remoteClient.launchApp(
+                                    listOf(app.samsungAppId) + app.fallbackSamsungIds,
+                                    app.name
+                                )
                             }
                         },
                         onMouseMove = { dx, dy ->
@@ -795,19 +798,64 @@ class SamsungRemoteClient(
         }
     }
 
-    fun launchApp(appId: String) {
+    fun launchApp(appIds: List<String>, appName: String = "App") {
+        val candidates = appIds.filter { it.isNotBlank() }.distinct()
+        if (candidates.isEmpty()) return
+        val host = currentHost
+        if (host.isNotBlank()) {
+            onStatus("Launching $appName…")
+            Thread {
+                val restClient = client.newBuilder()
+                    .readTimeout(4, TimeUnit.SECONDS)
+                    .build()
+                var launchedViaRest = false
+                for (id in candidates) {
+                    val req = Request.Builder()
+                        .url("http://$host:8001/api/v2/applications/$id")
+                        .post(okhttp3.RequestBody.Companion.run { "".toRequestBody(null) })
+                        .build()
+                    val ok = runCatching {
+                        restClient.newCall(req).execute().use { resp ->
+                            resp.isSuccessful
+                        }
+                    }.getOrDefault(false)
+                    if (ok) {
+                        launchedViaRest = true
+                        onStatus("Launched $appName")
+                        break
+                    }
+                }
+                if (!launchedViaRest) {
+                    val wsOk = sendWsAppLaunch(candidates.first(), "DEEP_LINK")
+                    if (wsOk) {
+                        for (id in candidates.drop(1)) {
+                            sendWsAppLaunch(id, "DEEP_LINK")
+                        }
+                        onStatus("Sent launch for $appName")
+                    } else {
+                        onConnected(false)
+                        onStatus("Not connected • Tap settings to connect")
+                    }
+                }
+            }.start()
+        } else {
+            val wsOk = sendWsAppLaunch(candidates.first(), "DEEP_LINK")
+            if (!wsOk) {
+                onConnected(false)
+                onStatus("Not connected • Tap settings to connect")
+            }
+        }
+    }
+
+    private fun sendWsAppLaunch(appId: String, actionType: String): Boolean {
         val payload = JSONObject().put("method", "ms.channel.emit")
             .put("params", JSONObject()
                 .put("event", "ed.apps.launch")
                 .put("to", "host")
                 .put("data", JSONObject()
                     .put("appId", appId)
-                    .put("action_type", "NATIVE_LAUNCH")))
-        val sent = socket?.send(payload.toString()) ?: false
-        if (!sent) {
-            onConnected(false)
-            onStatus("Not connected • Tap settings to connect")
-        }
+                    .put("action_type", actionType)))
+        return socket?.send(payload.toString()) ?: false
     }
 
     fun sendMouseMove(dx: Int, dy: Int) {
