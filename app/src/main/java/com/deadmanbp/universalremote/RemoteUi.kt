@@ -92,6 +92,15 @@ val DefaultStreamingApps = listOf(
     StreamingApp("spotify", "Spotify", "3201606009684", "https://open.spotify.com")
 )
 
+val SamsungStreamingApps = listOf(
+    StreamingApp("tvplus", "Samsung TV Plus", "3202405035480", ""),
+    StreamingApp("pluto", "Pluto TV", "3201808016802", ""),
+    StreamingApp("tubi", "Tubi", "3201504001965", ""),
+    StreamingApp("netflix", "Netflix", "3201907018807", "https://www.netflix.com"),
+    StreamingApp("prime", "Prime Video", "3201910019365", "https://app.primevideo.com"),
+    StreamingApp("disney", "Disney+", "3201901017640", "https://www.disneyplus.com")
+)
+
 @Composable
 fun RemoteAmbientBackground(
     modifier: Modifier = Modifier,
@@ -420,6 +429,83 @@ private fun AppTile(app: StreamingApp, onClick: () -> Unit) {
                             )
                         }
                     }
+                }
+            }
+            "tvplus" -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF1428A0), Color(0xFF6B38FB))
+                            ),
+                            shape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "TV+",
+                            color = Color.White,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 15.sp,
+                            lineHeight = 15.sp
+                        )
+                        Text(
+                            text = "SAMSUNG",
+                            color = Color.White.copy(alpha = 0.85f),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 6.5.sp,
+                            letterSpacing = 0.5.sp,
+                            lineHeight = 7.sp
+                        )
+                    }
+                }
+            }
+            "pluto" -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF0A0A0D), shape)
+                        .border(1.dp, Color(0xFFFFDE00).copy(alpha = 0.45f), shape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "pluto",
+                            color = Color(0xFFFFDE00),
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.sp,
+                            lineHeight = 12.sp
+                        )
+                        Text(
+                            text = "tv",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 9.sp,
+                            lineHeight = 9.sp
+                        )
+                    }
+                }
+            }
+            "tubi" -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF5D13E7), Color(0xFFFF4D2D))
+                            ),
+                            shape
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "tubi",
+                        color = Color.White,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 16.sp
+                    )
                 }
             }
             "xbox" -> {
