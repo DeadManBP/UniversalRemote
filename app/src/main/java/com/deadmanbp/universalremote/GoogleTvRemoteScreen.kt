@@ -491,6 +491,17 @@ fun GoogleTvRemoteScreen(
                     ) {
                         Text("Switch or Scan TVs", color = RemoteColors.TextPrimary)
                     }
+                    OutlinedButton(
+                        onClick = {
+                            showSettings = false
+                            (context as? android.app.Activity)?.let {
+                                AppUpdater.checkForUpdates(it, silentOnStartup = false)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Check for Updates", color = RemoteColors.GradEnd)
+                    }
                     TextButton(
                         onClick = {
                             showSettings = false

@@ -8,23 +8,103 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
+
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
-        run: gradle assembleDebug
+
+      - name: Prepare persistent signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "Missing GitHub Actions secret: KEYSTORE_BASE64"
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/universalremote-release.p12"
+          test -s "$RUNNER_TEMP/universalremote-release.p12"
+
+      - name: Build signed release APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/universalremote-release.p12
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "Missing GitHub Actions signing secrets."
+            exit 1
+          fi
+          gradle :app:assembleRelease --no-daemon
+
+      - name: Publish GitHub Release for auto-update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_NUM: ${{ github.run_number }}
+        run: |
+          APK_SRC="app/build/outputs/apk/release/app-release.apk"
+          APK_OUT="$RUNNER_TEMP/UniversalRemote-release.apk"
+          VER_OUT="$RUNNER_TEMP/version.json"
+          NOTES_OUT="$RUNNER_TEMP/release-notes.txt"
+          cp "$APK_SRC" "$APK_OUT"
+
+          VER_CODE=$((RUN_NUM + 10))
+          TAG="v0.4.${RUN_NUM}"
+          SUBJ=$(git log -1 --pretty=%s 2>/dev/null || echo "Release $TAG")
+          BODY=$(git log -1 --pretty=%b 2>/dev/null | grep -v '^[[:space:]]*$' | head -n 1 || true)
+          if [ -n "$BODY" ] && printf '%s' "$SUBJ" | grep -q "^Merge pull request"; then
+            NOTES="$BODY"
+          else
+            NOTES="$SUBJ"
+          fi
+          printf '%s\n' "$NOTES" > "$NOTES_OUT"
+
+          python3 - "$APK_OUT" "$VER_OUT" "$REPO" "$VER_CODE" "$RUN_NUM" "$TAG" "$NOTES" << 'PY'
+          import hashlib, json, os, sys
+          apk_path, out_path, repo, ver_code, run_num, tag, notes = sys.argv[1:8]
+          h = hashlib.sha256()
+          with open(apk_path, "rb") as f:
+              for chunk in iter(lambda: f.read(65536), b""):
+                  h.update(chunk)
+          data = {
+              "versionCode": int(ver_code),
+              "versionName": f"0.4.{run_num}",
+              "tagName": tag,
+              "apkName": "UniversalRemote-release.apk",
+              "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/UniversalRemote-release.apk",
+              "size": os.path.getsize(apk_path),
+              "sha256": h.hexdigest(),
+              "notes": notes,
+          }
+          with open(out_path, "w") as f:
+              json.dump(data, f, indent=2)
+          PY
+
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_OUT" "$VER_OUT" --repo "$REPO" --clobber
+          else
+            gh release create "$TAG" "$APK_OUT" "$VER_OUT" \
+              --repo "$REPO" \
+              --title "Universal Remote $TAG" \
+              --notes-file "$NOTES_OUT" \
+              --latest
+          fi
+
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: UniversalRemote-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: UniversalRemote-release
+          path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error

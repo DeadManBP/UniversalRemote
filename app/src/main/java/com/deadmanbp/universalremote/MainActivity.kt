@@ -66,7 +66,17 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { UniversalRemoteApp(this) }
+        AppUpdater.cleanupOldApks(this)
+        AppUpdater.checkForUpdates(this, silentOnStartup = true)
+        setContent {
+            UniversalRemoteApp(this)
+            AppUpdateDialog(this)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        AppUpdater.onHostResume(this)
     }
 }
 
@@ -452,6 +462,17 @@ private fun SamsungRemoteScreen(
                     ) {
                         Text("Switch or Scan TVs", color = RemoteColors.TextPrimary)
                     }
+                    OutlinedButton(
+                        onClick = {
+                            showSettings = false
+                            (screenContext as? android.app.Activity)?.let {
+                                AppUpdater.checkForUpdates(it, silentOnStartup = false)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Check for Updates", color = RemoteColors.GradEnd)
+                    }
                     TextButton(
                         onClick = {
                             showSettings = false
@@ -696,7 +717,22 @@ private fun DiscoveryHomeScreen(
             }
 
             Spacer(Modifier.height(10.dp))
-            Text("BUILD 0.3.0 • LOCAL NETWORK ONLY", color = Color(0xFF5D6170), fontSize = 9.sp, letterSpacing = 1.2.sp)
+            val homeContext = LocalContext.current
+            val versionLabel = remember(homeContext) { AppUpdater.getVersionName(homeContext) }
+            TextButton(
+                onClick = {
+                    (homeContext as? android.app.Activity)?.let {
+                        AppUpdater.checkForUpdates(it, silentOnStartup = false)
+                    }
+                }
+            ) {
+                Text(
+                    "BUILD $versionLabel • CHECK FOR UPDATES",
+                    color = Color(0xFF7B8094),
+                    fontSize = 9.sp,
+                    letterSpacing = 1.2.sp
+                )
+            }
         }
     }
 }
