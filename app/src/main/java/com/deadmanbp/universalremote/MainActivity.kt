@@ -831,6 +831,13 @@ class SamsungRemoteClient(
     }
 
     fun sendText(text: String) {
+        if (text.isEmpty()) return
+        val textReceivedBroadcast = JSONObject().put("method", "ms.channel.emit")
+            .put("params", JSONObject()
+                .put("event", "custom.remote.textReceived")
+                .put("to", "broadcast"))
+        socket?.send(textReceivedBroadcast.toString())
+
         val encoded = Base64.encodeToString(text.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
         val payload = JSONObject().put("method", "ms.remote.control")
             .put("params", JSONObject()
@@ -841,7 +848,13 @@ class SamsungRemoteClient(
         if (!sent) {
             onConnected(false)
             onStatus("Not connected • Tap settings to connect")
+            return
         }
+
+        val endPayload = JSONObject().put("method", "ms.remote.control")
+            .put("params", JSONObject()
+                .put("TypeOfRemote", "SendInputEnd"))
+        socket?.send(endPayload.toString())
     }
 
     fun launchApp(appIds: List<String>, appName: String = "App") {
