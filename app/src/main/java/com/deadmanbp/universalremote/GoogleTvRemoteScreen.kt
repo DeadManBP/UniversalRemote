@@ -52,6 +52,8 @@ fun GoogleTvRemoteScreen(
     var showSettings by remember { mutableStateOf(false) }
     var showQuickActions by remember { mutableStateOf(false) }
     var showKeyboardInfo by remember { mutableStateOf(false) }
+    var keyboardInitialText by remember { mutableStateOf("") }
+    var keyboardLabel by remember { mutableStateOf("") }
     var showInputDialog by remember { mutableStateOf(false) }
     var showBluetoothMouseDialog by remember { mutableStateOf(false) }
     var btMouseConnectedName by remember { mutableStateOf<String?>(null) }
@@ -96,10 +98,21 @@ fun GoogleTvRemoteScreen(
         if (busy) return
         busy = true
         status = "Connecting…"
-        val client = AndroidTvRemote(device.host, identity) { message ->
-            connected = false
-            status = message
-        }
+        val client = AndroidTvRemote(
+            host = device.host,
+            identity = identity,
+            onImeShow = { currentText, label ->
+                scope.launch {
+                    keyboardInitialText = currentText
+                    keyboardLabel = label
+                    showKeyboardInfo = true
+                }
+            },
+            onDisconnected = { message ->
+                connected = false
+                status = message
+            }
+        )
         remote?.close()
         remote = client
         scope.launch {
@@ -531,22 +544,22 @@ fun GoogleTvRemoteScreen(
     }
 
     if (showKeyboardInfo) {
-        AlertDialog(
-            onDismissRequest = { showKeyboardInfo = false },
-            containerColor = RemoteColors.CardDark,
-            titleContentColor = RemoteColors.TextPrimary,
-            title = { Text("Keyboard Input", fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "Live keyboard text entry is not yet enabled for this TV protocol. Use the D-Pad or Touchpad to navigate on-screen keyboards.",
-                    color = RemoteColors.TextMuted,
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showKeyboardInfo = false }) {
-                    Text("OK", color = RemoteColors.GradEnd)
+        KeyboardInputDialog(
+            initialText = keyboardInitialText,
+            fieldLabel = keyboardLabel,
+            onSendText = { text ->
+                if (connected) {
+                    remote?.sendText(text)
+                } else {
+                    status = "Not connected • Tap settings to connect"
                 }
+            },
+            onBackspace = { if (connected) remote?.sendBackspace() },
+            onEnter = { if (connected) remote?.sendEnter() },
+            onDismiss = {
+                showKeyboardInfo = false
+                keyboardInitialText = ""
+                keyboardLabel = ""
             }
         )
     }

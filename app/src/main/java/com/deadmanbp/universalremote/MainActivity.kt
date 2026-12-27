@@ -277,6 +277,13 @@ fun UniversalRemoteApp(context: Context) {
                                 remoteClient.sendMouseClick(right)
                             }
                         },
+                        onSendText = { text ->
+                            if (!connected) {
+                                connectSamsungIfNeeded(device)
+                            } else {
+                                remoteClient.sendText(text)
+                            }
+                        },
                         onOpenDevicePicker = { showDevicePicker = true },
                         onBack = { exitRemote() }
                     )
@@ -319,6 +326,7 @@ private fun SamsungRemoteScreen(
     onLaunchApp: (StreamingApp) -> Unit,
     onMouseMove: (Int, Int) -> Unit,
     onMouseClick: (Boolean) -> Unit,
+    onSendText: (String) -> Unit,
     onOpenDevicePicker: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -497,23 +505,11 @@ private fun SamsungRemoteScreen(
     }
 
     if (showKeyboardInfo) {
-        AlertDialog(
-            onDismissRequest = { showKeyboardInfo = false },
-            containerColor = RemoteColors.CardDark,
-            titleContentColor = RemoteColors.TextPrimary,
-            title = { Text("Keyboard Input", fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "Live keyboard text entry is not yet enabled for this TV protocol. Use the D-Pad or Touchpad to navigate on-screen keyboards.",
-                    color = RemoteColors.TextMuted,
-                    fontSize = 13.sp
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { showKeyboardInfo = false }) {
-                    Text("OK", color = RemoteColors.GradEnd)
-                }
-            }
+        KeyboardInputDialog(
+            onSendText = onSendText,
+            onBackspace = { onAction(RemoteAction.BACK) },
+            onEnter = { onAction(RemoteAction.OK) },
+            onDismiss = { showKeyboardInfo = false }
         )
     }
 }
@@ -791,6 +787,20 @@ class SamsungRemoteClient(
                 .put("DataOfCmd", key)
                 .put("Option", "false")
                 .put("TypeOfRemote", "SendRemoteKey"))
+        val sent = socket?.send(payload.toString()) ?: false
+        if (!sent) {
+            onConnected(false)
+            onStatus("Not connected • Tap settings to connect")
+        }
+    }
+
+    fun sendText(text: String) {
+        val encoded = Base64.encodeToString(text.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        val payload = JSONObject().put("method", "ms.remote.control")
+            .put("params", JSONObject()
+                .put("Cmd", encoded)
+                .put("DataOfCmd", "base64")
+                .put("TypeOfRemote", "SendInputString"))
         val sent = socket?.send(payload.toString()) ?: false
         if (!sent) {
             onConnected(false)
