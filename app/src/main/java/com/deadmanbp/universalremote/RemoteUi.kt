@@ -2006,8 +2006,6 @@ fun KeyboardInputDialog(
                             if (text.isNotEmpty()) {
                                 onSendText(text)
                             }
-                            onEnter()
-                            onDismiss()
                         }
                     ),
                     trailingIcon = {
