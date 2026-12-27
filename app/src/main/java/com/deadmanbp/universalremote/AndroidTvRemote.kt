@@ -204,6 +204,8 @@ private fun parsePb(data: ByteArray): Map<Int, List<PbValue>> {
 
 private fun Map<Int, List<PbValue>>.has(field: Int) = containsKey(field)
 private fun Map<Int, List<PbValue>>.num(field: Int) = (this[field]?.firstOrNull() as? PbValue.Number)?.value
+private fun Map<Int, List<PbValue>>.str(field: Int) =
+    (this[field]?.firstOrNull() as? PbValue.Data)?.value?.toString(Charsets.UTF_8)
 private fun Map<Int, List<PbValue>>.nested(field: Int) =
     (this[field]?.firstOrNull() as? PbValue.Data)?.value?.let(::parsePb)
 private fun BigInteger.unsigned() = toByteArray().let { if (it.size > 1 && it[0] == 0.toByte()) it.copyOfRange(1, it.size) else it }
@@ -294,15 +296,20 @@ object AndroidTvKey {
 class AndroidTvRemote(
     private val host: String,
     private val identity: AndroidTvIdentity,
+    private val onImeShow: ((currentText: String, label: String) -> Unit)? = null,
     private val onDisconnected: (String) -> Unit
 ) : Closeable {
     @Volatile private var ready = false
+    @Volatile private var imeCounter = 0
+    @Volatile private var imeFieldCounter = -1
     private var connection: TvTlsConnection? = null
     private val writer = Executors.newSingleThreadExecutor()
 
     suspend fun connect(): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             closeSocket()
+            imeCounter = 0
+            imeFieldCounter = -1
             val c = openTvTls(host, 6466, identity)
             connection = c
             val input = c.socket.inputStream
@@ -327,14 +334,25 @@ class AndroidTvRemote(
         when {
             msg.has(1) -> send(PbWriter().apply {
                 message(1) {
-                    number(1, 1 or 2 or 32 or 64 or 512)
+                    number(1, 1 or 2 or 4 or 32 or 64 or 512)
                     message(2) { number(3, 1); string(4, "1"); string(5, "atvremote"); string(6, "1.0.0") }
                 }
             }.result())
-            msg.has(2) -> send(PbWriter().apply { message(2) { number(1, 1 or 2 or 32 or 64 or 512) } }.result())
+            msg.has(2) -> send(PbWriter().apply { message(2) { number(1, 1 or 2 or 4 or 32 or 64 or 512) } }.result())
             msg.has(8) -> {
                 val ping = msg.nested(8)?.num(1) ?: 0L
                 send(PbWriter().apply { message(9) { number(1, ping) } }.result())
+            }
+            msg.has(20) -> {
+                msg.nested(20)?.nested(2)?.num(1)?.toInt()?.let { imeFieldCounter = it }
+            }
+            msg.has(22) -> {
+                msg.nested(22)?.nested(2)?.let { status ->
+                    status.num(1)?.toInt()?.let { imeFieldCounter = it }
+                    val currentText = status.str(2).orEmpty()
+                    val label = status.str(6).orEmpty()
+                    onImeShow?.invoke(currentText, label)
+                }
             }
             msg.has(40) -> ready = true
         }
@@ -343,6 +361,53 @@ class AndroidTvRemote(
     fun sendKey(keyCode: Int) {
         if (!ready) return
         send(PbWriter().apply { message(10) { number(1, keyCode); number(2, 3) } }.result())
+    }
+
+    fun sendEnter() = sendKey(66)
+
+    fun sendBackspace() = sendKey(67)
+
+    fun sendText(text: String) {
+        if (!ready) return
+        if (imeFieldCounter >= 0) {
+            imeCounter += 1
+            send(PbWriter().apply {
+                message(21) {
+                    number(1, imeCounter)
+                    number(2, imeFieldCounter)
+                    message(3) {
+                        number(1, 1)
+                        message(2) {
+                            number(1, text.length)
+                            number(2, text.length)
+                            string(3, text)
+                        }
+                    }
+                }
+            }.result())
+        } else {
+            sendAsciiFallback(text)
+        }
+    }
+
+    private fun sendAsciiFallback(text: String) {
+        for (ch in text) {
+            val code = when (ch) {
+                in 'a'..'z' -> 29 + (ch - 'a')
+                in 'A'..'Z' -> 29 + (ch - 'A')
+                in '0'..'9' -> 7 + (ch - '0')
+                ' ' -> 62
+                ',' -> 55
+                '.' -> 56
+                '-' -> 69
+                '=' -> 70
+                '/' -> 76
+                '@' -> 77
+                '+' -> 81
+                else -> null
+            }
+            if (code != null) sendKey(code)
+        }
     }
 
     fun launchApp(appLink: String) {
@@ -358,6 +423,8 @@ class AndroidTvRemote(
 
     private fun closeSocket() {
         ready = false
+        imeCounter = 0
+        imeFieldCounter = -1
         runCatching { connection?.close() }
         connection = null
     }

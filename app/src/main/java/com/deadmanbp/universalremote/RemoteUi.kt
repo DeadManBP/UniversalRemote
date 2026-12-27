@@ -14,11 +14,15 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.automirrored.rounded.Input
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.*
@@ -28,6 +32,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -86,8 +93,8 @@ data class StreamingApp(
 
 val DefaultStreamingApps = listOf(
     StreamingApp("xbox", "Xbox", "", ""),
-    StreamingApp("youtube", "YouTube", "111299001912", "https://www.youtube.com"),
-    StreamingApp("netflix", "Netflix", "3201907018807", "https://www.netflix.com"),
+    StreamingApp("canadianiptv", "IPTV Canada", "", "market://launch?id=ca.canadianiptv.app"),
+    StreamingApp("tivimate", "TiviMate", "", "market://launch?id=ar.tvplayer.tv"),
     StreamingApp("prime", "Prime Video", "3201910019365", "https://app.primevideo.com"),
     StreamingApp("disney", "Disney+", "3201901017640", "https://www.disneyplus.com"),
     StreamingApp("spotify", "Spotify", "3201606009684", "https://open.spotify.com")
@@ -528,6 +535,70 @@ private fun AppTile(app: StreamingApp, onClick: () -> Unit) {
                             fontWeight = FontWeight.Black,
                             fontSize = 8.sp,
                             letterSpacing = 0.6.sp
+                        )
+                    }
+                }
+            }
+            "canadianiptv" -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFFD80621), Color(0xFF7D0414))
+                            ),
+                            shape
+                        )
+                        .border(1.dp, Color(0xFFFF4D64).copy(alpha = 0.45f), shape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "IPTV",
+                            color = Color.White,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.sp,
+                            lineHeight = 12.sp
+                        )
+                        Text(
+                            text = "CANADA",
+                            color = Color.White.copy(alpha = 0.9f),
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 6.5.sp,
+                            letterSpacing = 0.5.sp,
+                            lineHeight = 7.sp
+                        )
+                    }
+                }
+            }
+            "tivimate" -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFF0D253F), Color(0xFF155384))
+                            ),
+                            shape
+                        )
+                        .border(1.dp, Color(0xFF3CC7FF).copy(alpha = 0.5f), shape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "Tivi",
+                            color = Color(0xFF3CC7FF),
+                            fontWeight = FontWeight.Black,
+                            fontSize = 12.sp,
+                            lineHeight = 12.sp
+                        )
+                        Text(
+                            text = "MATE",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 7.5.sp,
+                            letterSpacing = 0.6.sp,
+                            lineHeight = 8.sp
                         )
                     }
                 }
@@ -1887,3 +1958,125 @@ fun BluetoothMouseDialog(
         }
     )
 }
+
+@Composable
+fun KeyboardInputDialog(
+    initialText: String = "",
+    fieldLabel: String = "",
+    onSendText: (String) -> Unit,
+    onBackspace: () -> Unit,
+    onEnter: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var text by remember(initialText) { mutableStateOf(initialText) }
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(Unit) {
+        runCatching { focusRequester.requestFocus() }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = RemoteColors.CardDark,
+        titleContentColor = RemoteColors.TextPrimary,
+        title = {
+            Text(
+                text = if (fieldLabel.isNotBlank()) "Keyboard • $fieldLabel" else "TV Keyboard",
+                fontWeight = FontWeight.Bold
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Type text below and tap Send to enter it on your TV screen.",
+                    color = RemoteColors.TextMuted,
+                    fontSize = 12.sp
+                )
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .focusRequester(focusRequester),
+                    placeholder = { Text("Type here…", color = RemoteColors.TextMuted) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(
+                        onSend = {
+                            if (text.isNotEmpty()) {
+                                onSendText(text)
+                            }
+                            onEnter()
+                            onDismiss()
+                        }
+                    ),
+                    trailingIcon = {
+                        if (text.isNotEmpty()) {
+                            IconButton(onClick = { text = "" }) {
+                                Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = RemoteColors.TextMuted)
+                            }
+                        }
+                    },
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = RemoteColors.TextPrimary,
+                        unfocusedTextColor = RemoteColors.TextPrimary,
+                        focusedBorderColor = RemoteColors.GradEnd,
+                        unfocusedBorderColor = RemoteColors.CardBorder,
+                        cursorColor = RemoteColors.GradEnd
+                    )
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onBackspace,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Backspace,
+                            contentDescription = "Backspace",
+                            tint = RemoteColors.TextPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Backsp", color = RemoteColors.TextPrimary, fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            onEnter()
+                            onDismiss()
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Enter / Go", color = RemoteColors.GradEnd, fontSize = 12.sp)
+                    }
+                }
+                Button(
+                    onClick = {
+                        if (text.isNotEmpty()) {
+                            onSendText(text)
+                        }
+                    },
+                    enabled = text.isNotEmpty(),
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = RemoteColors.GradStart)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.Send,
+                        contentDescription = "Send",
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("Send Text")
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = RemoteColors.TextMuted)
+            }
+        }
+    )
+}
+
