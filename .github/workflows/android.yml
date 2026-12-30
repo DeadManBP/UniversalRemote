@@ -36,6 +36,9 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/universalremote-release.p12"
           test -s "$RUNNER_TEMP/universalremote-release.p12"
 
+      - name: Run unit tests
+        run: gradle :app:testDebugUnitTest --no-daemon
+
       - name: Build signed release APK
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/universalremote-release.p12
