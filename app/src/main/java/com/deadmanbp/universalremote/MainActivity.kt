@@ -152,11 +152,11 @@ fun UniversalRemoteApp(context: Context) {
     fun startScan() {
         devices = emptyList()
         scanning = true
-        status = "Searching for Samsung, Google TVs, and Xbox…"
+        status = "Searching for Samsung and Google TVs…"
         discoverer.start {
             scanning = false
             status = if (devices.isEmpty()) {
-                "No compatible services found yet. Make sure your TV or Xbox is on and connected to Wi-Fi."
+                "No compatible services found yet. Make sure your TV is on and connected to Wi-Fi."
             } else {
                 "Discovery finished • ${devices.size} device(s) found"
             }
@@ -203,17 +203,7 @@ fun UniversalRemoteApp(context: Context) {
         Surface(modifier = Modifier.fillMaxSize(), color = RemoteColors.BgBase) {
             if (showRemote && selected != null) {
                 val device = selected!!
-                if (device.type.contains("Xbox", ignoreCase = true)) {
-                    XboxRemoteScreen(
-                        context = context,
-                        device = device,
-                        onOpenDevicePicker = { showDevicePicker = true },
-                        onBack = {
-                            exitRemote()
-                            selected = null
-                        }
-                    )
-                } else if (!device.type.contains("Samsung", ignoreCase = true)) {
+                if (!device.type.contains("Samsung", ignoreCase = true)) {
                     GoogleTvRemoteScreen(
                         context = context,
                         device = device,
@@ -1008,32 +998,8 @@ class TvDiscovery(context: Context, private val onDevice: (FoundDevice) -> Unit)
         // local Wi-Fi subnet for Samsung's documented Smart TV HTTP API on port 8001.
         Thread({ scanSamsungSubnet() }, "Samsung-TV-Subnet-Scan").start()
 
-        // Discover Xbox consoles on local Wi-Fi via SmartGlass UDP port 5050.
-        Thread({ scanXboxConsoles(finished) }, "Xbox-SmartGlass-Scan").start()
-
         // Keep DNS-SD discovery alive long enough to receive delayed announcements.
         mainHandler.postDelayed({ finishScan() }, 12000)
-    }
-
-    private fun scanXboxConsoles(finished: AtomicBoolean) {
-        val remotePrefs = appContext.getSharedPreferences("remote_prefs", Context.MODE_PRIVATE)
-        val knownXboxHosts = remotePrefs.all.keys
-            .filter { it.startsWith("xbox_live_id_") }
-            .map { it.removePrefix("xbox_live_id_") }
-        val lastHost = remotePrefs.getString("last_host", null)
-        val targets = (knownXboxHosts + listOfNotNull(lastHost)).filter { it.isNotBlank() }.distinct()
-
-        XboxDiscovery.discover(knownHosts = targets, timeoutMs = 4000) { console ->
-            if (finished.get()) return@discover
-            remotePrefs.edit()
-                .putString("xbox_live_id_${console.host}", console.liveId)
-                .apply()
-            mainHandler.post {
-                if (!finished.get()) {
-                    onDevice(FoundDevice(console.name, "Xbox", console.host, 5050))
-                }
-            }
-        }
     }
 
     private fun scanSamsungSubnet() {

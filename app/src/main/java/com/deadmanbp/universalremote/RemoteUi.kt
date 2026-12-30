@@ -1359,11 +1359,7 @@ fun DevicePickerDialog(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
-                                imageVector = if (device.type.contains("Xbox", ignoreCase = true)) {
-                                    Icons.Rounded.SportsEsports
-                                } else {
-                                    Icons.Rounded.Tv
-                                },
+                                imageVector = Icons.Rounded.Tv,
                                 contentDescription = null,
                                 tint = if (isSelected) RemoteColors.GradEnd else RemoteColors.TextMuted,
                                 modifier = Modifier.size(20.dp)
