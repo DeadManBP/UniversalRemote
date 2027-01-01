@@ -121,9 +121,22 @@ fun GoogleTvRemoteScreen(
             result.onSuccess {
                 connected = true
                 status = "Connected"
-            }.onFailure {
+            }.onFailure { err ->
                 connected = false
-                status = "Connection failed: " + (it.message ?: "unknown error")
+                val msg = err.message ?: "unknown error"
+                if (msg.contains("CERTIFICATE_UNKNOWN", ignoreCase = true) ||
+                    msg.contains("BAD_CERTIFICATE", ignoreCase = true) ||
+                    msg.contains("SSLV3_ALERT_CERTIFICATE", ignoreCase = true)
+                ) {
+                    val updatedHosts = (prefs.getStringSet("paired_hosts", emptySet()) ?: emptySet()) - device.host
+                    prefs.edit().putStringSet("paired_hosts", updatedHosts).apply()
+                    paired = false
+                    started = false
+                    code = ""
+                    status = "TV certificate reset • Tap Start Pairing to re-pair"
+                } else {
+                    status = "Connection failed: $msg"
+                }
             }
         }
     }
@@ -481,6 +494,23 @@ fun GoogleTvRemoteScreen(
                         colors = ButtonDefaults.buttonColors(containerColor = RemoteColors.GradStart)
                     ) {
                         Text(if (connected) "Reconnect" else "Connect to TV")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showSettings = false
+                            remote?.close()
+                            remote = null
+                            connected = false
+                            val updatedHosts = (prefs.getStringSet("paired_hosts", emptySet()) ?: emptySet()) - device.host
+                            prefs.edit().putStringSet("paired_hosts", updatedHosts).apply()
+                            paired = false
+                            started = false
+                            code = ""
+                            status = "Ready to pair • Tap Start Pairing"
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Re-pair TV (PIN)", color = RemoteColors.TextPrimary)
                     }
                     OutlinedButton(
                         onClick = {
